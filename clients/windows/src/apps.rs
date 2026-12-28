@@ -257,7 +257,7 @@ mod tests {
             "ms-msdt:/id PCWDiagnostic",
             r"\\attacker\share\file.txt",
             "//attacker/share/file.txt",
-            r"C:\Users\me\..\..\Windows\System32\evil.txt",
+            r"C:\TestHome\..\..\Windows\System32\evil.txt",
             "unknown-binary",
         ] {
             assert!(
@@ -277,7 +277,7 @@ mod tests {
             r"C:\Temp\evil.vbs",
             r"C:\Temp\shortcut.lnk",
             r"C:\Temp\page.hta",
-            r"C:\Users\me\..\..\Windows\System32\notes.txt",
+            r"C:\TestHome\..\..\Windows\System32\notes.txt",
         ] {
             assert!(
                 resolve_open_target(bad, None, &always_exists).is_err(),
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn known_user_folders_resolve_under_user_profile() {
-        let home = Path::new(r"C:\Users\alice");
+        let home = Path::new(r"C:\TestHome");
         assert_eq!(
             resolve_open_target("Downloads", Some(home), &never_exists),
             Ok(OpenTarget::ExplorerPath(home.join("Downloads")))

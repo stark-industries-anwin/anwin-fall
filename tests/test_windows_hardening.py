@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import py_compile
 import types
 from pathlib import Path
@@ -75,7 +74,7 @@ def test_hotkey_is_down_checks_exact_modifiers():
 def test_safe_client_env_strips_api_keys_and_unrelated_secrets():
     base = {
         "PATH": "/usr/bin",
-        "USERPROFILE": "C:\\Users\\alice",
+        "USERPROFILE": "C:\\TestHome",
         "GEMINI_API_KEY": "secret-gemini",
         "OPENAI_API_KEY": "secret-openai",
         "CUSTOM_TOKEN": "secret-token",
@@ -85,7 +84,7 @@ def test_safe_client_env_strips_api_keys_and_unrelated_secrets():
     }
     env = safe_client_env(base, owner_token="t" * 64, brain_url="ws://127.0.0.1:8765/v1/session")
     assert env["PATH"] == "/usr/bin"
-    assert env["USERPROFILE"] == "C:\\Users\\alice"
+    assert env["USERPROFILE"] == "C:\\TestHome"
     assert "GEMINI_API_KEY" not in env
     assert "OPENAI_API_KEY" not in env
     assert "CUSTOM_TOKEN" not in env

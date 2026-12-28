@@ -1861,13 +1861,19 @@ def cmd_serve(args):
     from .config import _is_loopback as _is_loopback_host
     from .server import MIN_OWNER_TOKEN_LEN, OWNER_TOKEN_ENV, is_valid_owner_token
 
-    if not _is_loopback_host(args.host) and not is_valid_owner_token(os.environ.get(OWNER_TOKEN_ENV)):
-        print(
-            f"error: refusing to bind brain to non-loopback host {args.host!r} "
-            f"without {OWNER_TOKEN_ENV} set (minimum {MIN_OWNER_TOKEN_LEN} characters).",
-            file=sys.stderr,
-        )
-        return 2
+    if not _is_loopback_host(args.host):
+        try:
+            socket.getaddrinfo(args.host, args.port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            print(f"error: cannot listen on {args.host}:{args.port}: {exc.strerror or exc}", file=sys.stderr)
+            return 2
+        if not is_valid_owner_token(os.environ.get(OWNER_TOKEN_ENV)):
+            print(
+                f"error: refusing to bind brain to non-loopback host {args.host!r} "
+                f"without {OWNER_TOKEN_ENV} set (minimum {MIN_OWNER_TOKEN_LEN} characters).",
+                file=sys.stderr,
+            )
+            return 2
     print(
         f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
         flush=True,
