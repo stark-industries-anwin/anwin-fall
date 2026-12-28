@@ -77,12 +77,10 @@ fn has_parent_traversal(raw: &str, path: &Path) -> bool {
 }
 
 fn has_blocked_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| {
-            let low = ext.to_ascii_lowercase();
-            BLOCKED_EXTENSIONS.contains(&low.as_str())
-        })
+    path.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+        let low = ext.to_ascii_lowercase();
+        BLOCKED_EXTENSIONS.contains(&low.as_str())
+    })
 }
 
 /// Resolve an `open "Name"` request safely without invoking a shell.
@@ -142,25 +140,33 @@ pub fn resolve_open_target(
 
     // 3. Explicit allowlist of safe GUI desktop apps (no shells/interpreters).
     if let Some(candidates) = match key {
-        "chrome" | "google chrome" => Some(&[
-            "chrome.exe",
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        ][..]),
-        "edge" | "microsoft edge" => Some(&[
-            "msedge.exe",
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        ][..]),
-        "firefox" => Some(&[
-            "firefox.exe",
-            r"C:\Program Files\Mozilla Firefox\firefox.exe",
-            r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
-        ][..]),
-        "brave" => Some(&[
-            "brave.exe",
-            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
-        ][..]),
+        "chrome" | "google chrome" => Some(
+            &[
+                "chrome.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            ][..],
+        ),
+        "edge" | "microsoft edge" => Some(
+            &[
+                "msedge.exe",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            ][..],
+        ),
+        "firefox" => Some(
+            &[
+                "firefox.exe",
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+            ][..],
+        ),
+        "brave" => Some(
+            &[
+                "brave.exe",
+                r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            ][..],
+        ),
         _ => None,
     } {
         return Ok(OpenTarget::Candidates(candidates));

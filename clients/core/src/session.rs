@@ -397,8 +397,7 @@ impl<T: Transport> Client<T> {
                     Err(e) => {
                         // Fail closed: never transmit an unredacted frame when
                         // password-field bounds cannot be verified.
-                        self.log
-                            .push(format!("no frame: password-field check failed ({e})"));
+                        self.log.push(format!("no frame: password-field check failed ({e})"));
                         return Ok(false);
                     }
                 }
@@ -457,25 +456,10 @@ impl<T: Transport> Client<T> {
         prefetched: Option<([u32; 2], Vec<privacy::AxNode>)>,
     ) -> Result<(), String> {
         let tree = match prefetched {
-            Some((from, mut tree)) if from[0] > 0 && from[1] > 0 => {
-                if from != size {
-                    let sx = size[0] as f64 / from[0] as f64;
-                    let sy = size[1] as f64 / from[1] as f64;
-                    fn scale_nodes(nodes: &mut [privacy::AxNode], sx: f64, sy: f64) {
-                        for n in nodes {
-                            n.rect = [
-                                (n.rect[0] as f64 * sx).round() as i64,
-                                (n.rect[1] as f64 * sy).round() as i64,
-                                (n.rect[2] as f64 * sx).round() as i64,
-                                (n.rect[3] as f64 * sy).round() as i64,
-                            ];
-                            scale_nodes(&mut n.children, sx, sy);
-                        }
-                    }
-                    scale_nodes(&mut tree, sx, sy);
-                }
-                tree
-            }
+            // Only reuse the prefetched tree when its coordinate space matches
+            // the encoded frame exactly; rescaling rounded rects can differ by
+            // >1 px from `run_element`'s re-read and cause false stale_target.
+            Some((from, tree)) if from == size => tree,
             _ => self.b.ax.tree(target, region, size)?,
         };
         let (elements, truncated) = privacy::element_table(&tree, target, size);
@@ -561,16 +545,11 @@ impl<T: Transport> Client<T> {
                 } else if r.force {
                     // Critical confirmations (credentials, payments, signatures,
                     // close/quit) must NEVER be silently auto-approved.
-                    self.confirm_prompt
-                        .as_mut()
-                        .is_some_and(|ask| ask(&summary, true))
+                    self.confirm_prompt.as_mut().is_some_and(|ask| ask(&summary, true))
                 } else {
                     match self.cfg.confirm {
                         ConfirmPolicy::Deny => false,
-                        ConfirmPolicy::Ask => self
-                            .confirm_prompt
-                            .as_mut()
-                            .is_some_and(|ask| ask(&summary, false)),
+                        ConfirmPolicy::Ask => self.confirm_prompt.as_mut().is_some_and(|ask| ask(&summary, false)),
                         ConfirmPolicy::Approve => true,
                     }
                 };
@@ -1120,12 +1099,7 @@ mod tests {
 
         struct ProbeAx(Result<Option<bool>, String>);
         impl Accessibility for ProbeAx {
-            fn tree(
-                &mut self,
-                _: TargetBinding,
-                _: [f64; 4],
-                _: [u32; 2],
-            ) -> Result<Vec<privacy::AxNode>, String> {
+            fn tree(&mut self, _: TargetBinding, _: [f64; 4], _: [u32; 2]) -> Result<Vec<privacy::AxNode>, String> {
                 Err("ax unavailable".into())
             }
             fn act(&mut self, _: TargetBinding, _: &AxElement, _: &AxAction) -> Result<&'static str, String> {
