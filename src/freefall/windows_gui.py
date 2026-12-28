@@ -222,7 +222,9 @@ class ScreenOverlay:
         )
         self.canvas.pack(fill="both", expand=True)
         self._border_rect = self.canvas.create_rectangle(2, 2, sw - 2, sh - 2, outline=ACCENT, width=4)
-        self._pill_bg = self.canvas.create_rectangle(sw // 2 - 110, 6, sw // 2 + 110, 30, fill=CARD, outline=ACCENT, width=1)
+        self._pill_bg = self.canvas.create_rectangle(
+            sw // 2 - 110, 6, sw // 2 + 110, 30, fill=CARD, outline=ACCENT, width=1
+        )
         self._pill_text = self.canvas.create_text(sw // 2, 18, text="FREEFALL", fill=TEXT, font=("Segoe UI", 9, "bold"))
 
         if sys.platform == "win32":
@@ -475,6 +477,7 @@ class SpeechModelsDialog:
                     creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                 )
             finally:
+
                 def done() -> None:
                     self._busy = False
                     self._set_msg(f"Removed {spec}.", MUTED)
@@ -735,7 +738,9 @@ class FreefallWindowsGUI:
         else:
             ttk.Label(header, text="  Windows Desktop Preview", foreground=MUTED, background=BG).pack(side="left")
 
-        self.brain_btn = ttk.Button(header, text="Start Brain", style="Primary.TButton", command=self._toggle_brain, takefocus=False)
+        self.brain_btn = ttk.Button(
+            header, text="Start Brain", style="Primary.TButton", command=self._toggle_brain, takefocus=False
+        )
         self.brain_btn.pack(side="right")
 
         if not self.is_admin and sys.platform == "win32":
@@ -748,10 +753,14 @@ class FreefallWindowsGUI:
             )
             self.admin_btn.pack(side="right", padx=(0, 8))
 
-        self.hud_btn = ttk.Button(header, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False)
+        self.hud_btn = ttk.Button(
+            header, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False
+        )
         self.hud_btn.pack(side="right", padx=(0, 8))
 
-        self.listen_btn = ttk.Button(header, text="Voice: OFF", style="Ghost.TButton", command=self._toggle_listen, takefocus=False)
+        self.listen_btn = ttk.Button(
+            header, text="Voice: OFF", style="Ghost.TButton", command=self._toggle_listen, takefocus=False
+        )
         self.listen_btn.pack(side="right", padx=(0, 8))
 
         self.status_dot = tk.Canvas(header, width=12, height=12, bg=BG, highlightthickness=0)
@@ -766,24 +775,34 @@ class FreefallWindowsGUI:
         cfg_card.columnconfigure(1, weight=1)
         cfg_card.columnconfigure(3, weight=1)
 
-        ttk.Label(cfg_card, text="Model / Provider:", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Model / Provider:", style="Card.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 8), pady=4
+        )
         self.provider_combo = ttk.Combobox(cfg_card, textvariable=self.provider_var, values=PROVIDER_PRESETS)
         self.provider_combo.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4)
 
-        ttk.Label(cfg_card, text="API Key (session only):", style="Card.TLabel").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="API Key (session only):", style="Card.TLabel").grid(
+            row=0, column=2, sticky="w", padx=(0, 8), pady=4
+        )
         ttk.Entry(cfg_card, textvariable=self.api_key_var, show="*").grid(row=0, column=3, sticky="ew", pady=4)
 
-        ttk.Label(cfg_card, text="Brain URL:", style="Card.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Brain URL:", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", padx=(0, 8), pady=4
+        )
         ttk.Entry(cfg_card, textvariable=self.url_var).grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4)
 
-        ttk.Label(cfg_card, text="Voice STT:", style="Card.TLabel").grid(row=1, column=2, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Voice STT:", style="Card.TLabel").grid(
+            row=1, column=2, sticky="w", padx=(0, 8), pady=4
+        )
         stt_box = ttk.Frame(cfg_card, style="Card.TFrame")
         stt_box.grid(row=1, column=3, sticky="ew", pady=4)
         self.stt_combo = ttk.Combobox(stt_box, textvariable=self.stt_var, values=STT_PRESETS)
         self.stt_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
         ttk.Button(stt_box, text="Models", style="Ghost.TButton", command=self._open_speech_models).pack(side="right")
 
-        ttk.Label(cfg_card, text="Thinking Effort:", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Thinking Effort:", style="Card.TLabel").grid(
+            row=2, column=0, sticky="w", padx=(0, 8), pady=4
+        )
         self.thinking_combo = ttk.Combobox(
             cfg_card,
             textvariable=self.thinking_var,
@@ -795,7 +814,9 @@ class FreefallWindowsGUI:
         self.client_status = ttk.Label(cfg_card, text="Client: checking...", style="Muted.TLabel")
         self.client_status.grid(row=2, column=2, columnspan=2, sticky="w", pady=(2, 0))
 
-        ttk.Label(cfg_card, text="Voice Mode:", style="Card.TLabel").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Voice Mode:", style="Card.TLabel").grid(
+            row=3, column=0, sticky="w", padx=(0, 8), pady=4
+        )
         self.voice_mode_combo = ttk.Combobox(
             cfg_card,
             textvariable=self.voice_mode_var,
@@ -804,7 +825,9 @@ class FreefallWindowsGUI:
         )
         self.voice_mode_combo.grid(row=3, column=1, sticky="ew", padx=(0, 12), pady=4)
 
-        ttk.Label(cfg_card, text="Toggle Hotkey:", style="Card.TLabel").grid(row=3, column=2, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(cfg_card, text="Toggle Hotkey:", style="Card.TLabel").grid(
+            row=3, column=2, sticky="w", padx=(0, 8), pady=4
+        )
         hotkey_box = ttk.Frame(cfg_card, style="Card.TFrame")
         hotkey_box.grid(row=3, column=3, sticky="ew", pady=4)
         self.hotkey_combo = ttk.Combobox(
@@ -839,11 +862,17 @@ class FreefallWindowsGUI:
         scope_row = ttk.Frame(ctrl_card, style="Card.TFrame")
         scope_row.pack(fill="x", pady=(0, 6))
         ttk.Label(scope_row, text="Scope:", style="Card.TLabel", width=8).pack(side="left")
-        ttk.Radiobutton(scope_row, text="Full screen", value="fullscreen", variable=self.scope_var).pack(side="left", padx=(0, 10))
-        ttk.Radiobutton(scope_row, text="Private app:", value="private", variable=self.scope_var).pack(side="left", padx=(0, 6))
+        ttk.Radiobutton(scope_row, text="Full screen", value="fullscreen", variable=self.scope_var).pack(
+            side="left", padx=(0, 10)
+        )
+        ttk.Radiobutton(scope_row, text="Private app:", value="private", variable=self.scope_var).pack(
+            side="left", padx=(0, 6)
+        )
         self.app_combo = ttk.Combobox(scope_row, textvariable=self.app_var, width=22)
         self.app_combo.pack(side="left", padx=(0, 6))
-        ttk.Button(scope_row, text="Refresh", style="Ghost.TButton", command=self._refresh_apps).pack(side="left", padx=(0, 16))
+        ttk.Button(scope_row, text="Refresh", style="Ghost.TButton", command=self._refresh_apps).pack(
+            side="left", padx=(0, 16)
+        )
         ttk.Label(scope_row, text="Timeout (s):", style="Card.TLabel").pack(side="left", padx=(0, 6))
         ttk.Entry(scope_row, textvariable=self.seconds_var, width=5).pack(side="left", padx=(0, 10))
         ttk.Label(scope_row, text="Max turns:", style="Card.TLabel").pack(side="left", padx=(0, 4))
@@ -896,7 +925,9 @@ class FreefallWindowsGUI:
         # Prompt card
         prompt_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
         prompt_card.pack(fill="x", **pad)
-        ttk.Label(prompt_card, text="Task Request (Ctrl+Enter to run, press Esc twice anytime to stop):", style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
+        ttk.Label(
+            prompt_card, text="Task Request (Ctrl+Enter to run, press Esc twice anytime to stop):", style="Muted.TLabel"
+        ).pack(anchor="w", pady=(0, 6))
         self.prompt_text = tk.Text(
             prompt_card,
             height=3,
@@ -914,7 +945,9 @@ class FreefallWindowsGUI:
         btn_row.pack(fill="x")
         self.run_btn = ttk.Button(btn_row, text="Run Task", style="Primary.TButton", command=self._run_task)
         self.run_btn.pack(side="left", padx=(0, 8))
-        self.stop_btn = ttk.Button(btn_row, text="Stop", style="Danger.TButton", command=self._stop_task, state="disabled")
+        self.stop_btn = ttk.Button(
+            btn_row, text="Stop", style="Danger.TButton", command=self._stop_task, state="disabled"
+        )
         self.stop_btn.pack(side="left")
         ttk.Button(btn_row, text="Clear Log", style="Ghost.TButton", command=self._clear_log).pack(side="right")
 
@@ -1312,7 +1345,9 @@ class FreefallWindowsGUI:
             self._user_stopped = False
 
         label = f"[audit {self._audit_attempt}] " if is_audit else ""
-        self._emit(f"\n> Running {label}[{mode}] ({scope}{' : ' + app_name if scope == 'private' else ''}): {text}", "ok")
+        self._emit(
+            f"\n> Running {label}[{mode}] ({scope}{' : ' + app_name if scope == 'private' else ''}): {text}", "ok"
+        )
         self.run_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self._set_status("Auditing & resuming..." if is_audit else "Running task...", ACCENT)
@@ -1478,7 +1513,7 @@ class FreefallWindowsGUI:
         except ImportError:
             messagebox.showerror(
                 "Microphone Dependency Missing",
-                "Install live microphone support with:\n  pip install -e \".[voice]\"",
+                'Install live microphone support with:\n  pip install -e ".[voice]"',
             )
             return
         self.listening = True

@@ -3,7 +3,7 @@ name: Build Windows 11 Binary
 on:
   workflow_dispatch:
   push:
-    branches: [main, win11-hardened-toggle-mic]
+    branches: [main]
     paths:
       - "clients/**"
       - "src/freefall/windows_*.py"
