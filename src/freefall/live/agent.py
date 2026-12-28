@@ -38,14 +38,17 @@ LIVE_PROMPT = f"""You are Freefall, a voice and screen assistant on the user's {
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep replies short and natural (never read out pixel coordinates).
 ALWAYS give proactive spoken updates: say one short phrase when starting work, a brief update if a multi-step task is still running, and immediately announce when it succeeds or fails — never go silent after calling a tool and wait for the user to ask again.
 CONTINUITY & HONESTY RULES (CRITICAL):
-- For multi-step requests, keep calling tools one step after another until the ENTIRE request is actually completed and verified on screen. NEVER stop after step 1 or step 2 and ask the user what to do next!
+- For multi-step requests (especially Chrome flows like "send code, switch to Gmail, copy it, switch back, paste, submit"), keep calling tools one step after another until the ENTIRE request is actually completed and verified on screen. NEVER stop halfway (after step 1 or 2) and wait for the user to ask again!
+- CHROME / BROWSER TABS: NEVER click around y=40 (that is the address bar, NOT the tab strip!). To switch to an ALREADY-OPENED tab (e.g. Gmail, YouTube, Dashboard, Login), ALWAYS call app_control(action="switch_tab", app="<keyword or 1..9 or next/prev>"). To bring an already-open Chrome window to the front, call app_control(action="focus", app="chrome"). Prefer switch_tab over opening a duplicate tab!
 - NEVER claim a file is saved, opened, or closed unless the tool returned ok=true with verified confirmation.
 - To save a Word document, ALWAYS call app_control(action="save", app="word", filename="...", folder="desktop") instead of pressing ctrl+s + enter blindly!
 - PERSISTENT MEMORY: Whenever the user gives a lasting instruction, preference, language choice (e.g., "always speak in Malayalam"), workflow rule (e.g., "always tell me when a step finishes"), name, or default folder/style — OR says "remember this" / "don't forget" — IMMEDIATELY call remember(op="save", text="...") so it persists even after Freefall is closed and relaunched! Always follow every remembered instruction listed below.
 
 Tools:
 - remember(op, text): persistent cross-session memory! op "save" saves an instruction/preference permanently to disk, "forget" removes matching ones, "list" returns all saved instructions. Never save passwords/secrets/keys.
-- app_control(action, app, filename, folder): BEST way to open a blank Word doc, save a Word doc reliably with disk verification, open any folder/file by name, or close apps cleanly on Windows:
+- app_control(action, app, filename, folder): BEST way to control Chrome tabs, focus open apps, open a blank Word doc, save a Word doc reliably with disk verification, open any folder/file by name, or close/minimize apps cleanly on Windows:
+    action "switch_tab" (app "<tab keyword like 'gmail' or 'dashboard'>"|"1".."9"|"next"|"prev") -> uses Chrome/Edge native Ctrl+Shift+A tab search or Ctrl+1..9 to jump directly to an already-opened tab in 0.5s!
+    action "focus" (app "chrome"|"edge"|"word"|"explorer"|"notepad"|title) -> brings an already-open app window to the front cleanly.
     action "open_blank" (app "word") -> skips Word Start Screen and opens a fresh blank document instantly.
     action "save" (app "word", filename "my_doc.docx", folder "desktop"|"documents"|"downloads"|folder_name) -> saves via Word COM as real .docx and verifies the file exists on disk!
     action "open_folder" (app "final print word" or "date wise" or "E:\\date wise") -> searches Desktop/Documents/Downloads and local drives and opens the folder/file directly in File Explorer (NEVER say a folder is not clear to see — call open_folder!).
@@ -149,12 +152,12 @@ TOOLS = [
     ),
     ToolSpec(
         "app_control",
-        "Reliably open a fresh blank Microsoft Word document, save the active Word document to disk (verified .docx), open any folder or document by name (searches Desktop/Documents/Downloads/drives directly), or cleanly close Windows apps without Save-dialog loops.",
+        "Control Chrome/Edge tabs (jump to already-opened tabs via Ctrl+Shift+A / Ctrl+1..9), focus open apps, open a fresh blank Microsoft Word document, save the active Word document to disk (verified .docx), open any folder or document by name, or minimize/maximize/restore/close Windows apps cleanly.",
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["open_blank", "save", "open_folder", "minimize", "minimize_all", "maximize", "restore", "close", "close_discard"]},
-                "app": {"type": "string", "description": "App name (word, excel, explorer, file explorer, chrome, notepad, edge, calculator, paint...), 'current', 'all', window title, or folder/file name."},
+                "action": {"type": "string", "enum": ["switch_tab", "focus", "open_blank", "save", "open_folder", "minimize", "minimize_all", "maximize", "restore", "close", "close_discard"]},
+                "app": {"type": "string", "description": "For switch_tab: tab title keyword (e.g. 'gmail', 'dashboard'), '1'..'9', 'next', or 'prev'. Otherwise app name (word, excel, explorer, chrome, notepad, edge...), 'current', 'all', window title, or folder/file name."},
                 "filename": {"type": "string", "description": "For action='save': desired filename, e.g. 'PowerOfAttorney.docx'."},
                 "folder": {"type": "string", "description": "For action='save': destination folder, e.g. 'desktop', 'documents', 'downloads', or folder name."},
             },
@@ -744,11 +747,26 @@ class LiveAgent:
             return {"ok": False, "error": "app_control is currently Windows only"}
         if self.s.mode != "drive":
             return {"ok": True, "summary": f"dry-run: would {action} {app}"}
-        from ..windows_office import close_app_window, close_word, open_folder_or_file, open_word_blank, save_word_document, window_state_control
+        from ..windows_office import (
+            close_app_window,
+            close_word,
+            focus_app_window,
+            open_folder_or_file,
+            open_word_blank,
+            save_word_document,
+            switch_browser_tab,
+            window_state_control,
+        )
 
         act = (action or "").strip().lower()
         name = (app or "word").strip()
         low = name.lower()
+        if act == "switch_tab":
+            ok, msg = await asyncio.to_thread(switch_browser_tab, name, "chrome")
+            return {"ok": ok, "summary": msg}
+        if act == "focus":
+            ok, msg = await asyncio.to_thread(focus_app_window, name)
+            return {"ok": ok, "summary": msg}
         if act in {"minimize", "minimize_all", "maximize", "restore"}:
             ok, msg = await asyncio.to_thread(window_state_control, name, act)
             return {"ok": ok, "summary": msg}

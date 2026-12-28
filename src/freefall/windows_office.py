@@ -444,6 +444,145 @@ def open_folder_or_file(query: str, *, folders_only: bool = False) -> tuple[bool
     return True, f"opened file {target}"
 
 
+def _send_vk_chord(*vks: int, delay_s: float = 0.04) -> None:
+    """Send a clean simultaneous keyboard chord on Windows using keybd_event."""
+    import time
+
+    user32 = ctypes.windll.user32
+    KEYEVENTF_KEYUP = 0x0002
+    for vk in vks:
+        user32.keybd_event(vk, 0, 0, 0)
+    time.sleep(delay_s)
+    for vk in reversed(vks):
+        user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+
+
+def _find_app_hwnds(app_name: str) -> list[int]:
+    if sys.platform != "win32":
+        return []
+    key = (app_name or "").strip().lower()
+    exe_names = _CLOSE_EXE_MAP.get(key)
+    is_explorer = key in {"explorer", "file explorer", "files", "folder", "folders", "windows explorer"}
+    explorer_classes = {"CabinetWClass", "ExploreWClass"}
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    my_pid = os.getpid()
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    matched: list[int] = []
+    EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def callback(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == 0 or pid.value == my_pid:
+            return True
+        if is_explorer:
+            cls_buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, cls_buf, 64)
+            if cls_buf.value not in explorer_classes:
+                return True
+        if user32.GetWindowTextLengthW(hwnd) <= 0:
+            return True
+        if exe_names:
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+            if not handle:
+                return True
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = ctypes.c_ulong(len(buf))
+                if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                    if Path(buf.value).name.lower() in exe_names:
+                        matched.append(int(hwnd))
+            finally:
+                kernel32.CloseHandle(handle)
+        else:
+            tlen = user32.GetWindowTextLengthW(hwnd)
+            tbuf = ctypes.create_unicode_buffer(tlen + 1)
+            user32.GetWindowTextW(hwnd, tbuf, tlen + 1)
+            if key in tbuf.value.lower():
+                matched.append(int(hwnd))
+        return True
+
+    user32.EnumWindows(EnumWindowsProc(callback), 0)
+    return matched
+
+
+def focus_app_window(app_name: str) -> tuple[bool, str]:
+    """Bring an already-opened app window to the front cleanly."""
+    hwnds = _find_app_hwnds(app_name)
+    if not hwnds:
+        return False, f"no open window found for {app_name!r}"
+    user32 = ctypes.windll.user32
+    hwnd = hwnds[0]
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+    return True, f"focused {app_name}"
+
+
+def switch_browser_tab(target: str, browser: str = "chrome") -> tuple[bool, str]:
+    """Switch to an already-open Chrome/Edge tab by index (1-9), next/prev, or title keyword."""
+    import time
+
+    if sys.platform != "win32":
+        return False, "windows only"
+    hwnds = _find_app_hwnds(browser)
+    if not hwnds:
+        # Try Edge fallback if Chrome isn't open.
+        alt = "edge" if browser.lower() == "chrome" else "chrome"
+        hwnds = _find_app_hwnds(alt)
+        if not hwnds:
+            return False, f"no open {browser} window found"
+        browser = alt
+    user32 = ctypes.windll.user32
+    hwnd = hwnds[0]
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.15)
+
+    raw = (target or "").strip().strip('"').strip("'")
+    low = raw.lower()
+    VK_CONTROL = 0x11
+    VK_SHIFT = 0x10
+    VK_TAB = 0x09
+    VK_RETURN = 0x0D
+    VK_A = 0x41
+
+    if low in {"next", "right"}:
+        _send_vk_chord(VK_CONTROL, VK_TAB)
+        return True, f"switched to next tab in {browser}"
+    if low in {"prev", "previous", "left", "back"}:
+        _send_vk_chord(VK_CONTROL, VK_SHIFT, VK_TAB)
+        return True, f"switched to previous tab in {browser}"
+    if low.isdigit() and 1 <= int(low) <= 9:
+        vk_digit = 0x30 + int(low)
+        _send_vk_chord(VK_CONTROL, vk_digit)
+        return True, f"switched to tab {low} in {browser}"
+
+    # Jump straight to any already-opened tab by keyword using Chrome/Edge built-in Search Tabs (Ctrl+Shift+A)!
+    if not raw:
+        return False, "missing tab keyword or index"
+    _send_vk_chord(VK_CONTROL, VK_SHIFT, VK_A)
+    time.sleep(0.3)
+    # Type the keyword cleanly via Windows clipboard + Ctrl+V (supports Unicode & spaces!).
+    import win32clipboard
+
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(raw, win32clipboard.CF_UNICODETEXT)
+    finally:
+        win32clipboard.CloseClipboard()
+    _send_vk_chord(VK_CONTROL, 0x56)  # Ctrl+V
+    time.sleep(0.25)
+    _send_vk_chord(VK_RETURN)
+    time.sleep(0.2)
+    return True, f"searched and switched to tab matching {raw!r} in {browser}"
+
+
 def window_state_control(app_name: str, action: str) -> tuple[bool, str]:
     """Minimize, maximize, restore, or minimize-all Windows application windows via Win32 API."""
     if sys.platform != "win32":
