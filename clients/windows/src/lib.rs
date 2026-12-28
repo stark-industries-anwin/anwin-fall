@@ -169,7 +169,12 @@ fn confirm_dialog(summary: &str, force: bool) -> bool {
 fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Result<(), String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
-    let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
+    let backends = win::backends(
+        target,
+        a.mode == freefall_client_core::protocol::Mode::Background,
+        a.allow_system_tools,
+        confirm_dialog,
+    )?;
     let monitor = win::monitor::Monitor::start()?;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).

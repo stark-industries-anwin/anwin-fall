@@ -35,6 +35,21 @@ pub struct WinInput {
     held: Held,
     /// The layout the keys in `held` went down with (public #1561).
     held_layout: keys::HeldLayout<HKL>,
+    /// Allow opening opt-in allowlisted Windows admin/system consoles.
+    allow_system_tools: bool,
+    /// Interactive confirmation prompt (Win32 MessageBoxW) required before
+    /// launching any `AdminProgram` (fails closed when None).
+    confirm_admin: Option<fn(&str, bool) -> bool>,
+}
+
+impl WinInput {
+    pub fn new(allow_system_tools: bool, confirm_admin: Option<fn(&str, bool) -> bool>) -> Self {
+        Self {
+            allow_system_tools,
+            confirm_admin,
+            ..Default::default()
+        }
+    }
 }
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -307,7 +322,12 @@ impl Input for WinInput {
 
     fn open_app(&mut self, name: &str) -> Result<&'static str, String> {
         let user_profile = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
-        let target = crate::apps::resolve_open_target(name, user_profile.as_deref(), &|p| p.exists())?;
+        let target = crate::apps::resolve_open_target_with_admin(
+            name,
+            user_profile.as_deref(),
+            &|p| p.exists(),
+            self.allow_system_tools,
+        )?;
 
         let strip_secrets = |cmd: &mut std::process::Command| {
             for (k, _) in std::env::vars_os() {
@@ -352,6 +372,27 @@ impl Input for WinInput {
                     }
                 }
                 Err(format!("open failed: could not find app {name:?}"))
+            }
+            crate::apps::OpenTarget::AdminProgram(program) => {
+                let summary = format!("Open Windows system/admin tool: {program}");
+                let approved = self.confirm_admin.is_some_and(|ask| ask(&summary, true));
+                if !approved {
+                    return Err("bad_command: user declined opening admin/system tool".into());
+                }
+                let mut cmd = if program.ends_with(".msc") {
+                    let mut c = std::process::Command::new("mmc.exe");
+                    c.arg(program);
+                    c
+                } else if program.ends_with(".cpl") {
+                    let mut c = std::process::Command::new("control.exe");
+                    c.arg(program);
+                    c
+                } else {
+                    std::process::Command::new(program)
+                };
+                strip_secrets(&mut cmd);
+                cmd.spawn().map_err(|e| format!("open failed for {program}: {e}"))?;
+                Ok("win32-open-admin")
             }
         }
     }

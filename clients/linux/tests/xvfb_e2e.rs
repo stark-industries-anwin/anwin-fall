@@ -230,6 +230,7 @@ fn xvfb_end_to_end() {
             yes: false,
             auto_approve: false,
             confirm_dialog: false,
+            allow_system_tools: false,
             show_password_managers: false,
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");

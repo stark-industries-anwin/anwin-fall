@@ -170,6 +170,16 @@ def enable_dark_titlebar(window: tk.Tk) -> None:
         pass
 
 
+def is_windows_admin() -> bool:
+    """Return True when the current Windows process holds Administrator rights."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
 LOCAL_SPEECH_MODELS = [
     ("parakeet:v3", "Best English/EU accuracy (~600 MB)"),
     ("canary:180m-flash", "Smallest & fastest on CPU (~180 MB)"),
@@ -621,8 +631,9 @@ class FloatingHUD:
 class FreefallWindowsGUI:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Freefall for Windows")
-        self.root.geometry("820x720")
+        self.is_admin = is_windows_admin()
+        self.root.title("Freefall for Windows [ADMIN]" if self.is_admin else "Freefall for Windows")
+        self.root.geometry("820x740")
         self.root.minsize(680, 580)
         self.root.configure(bg=BG)
 
@@ -652,6 +663,7 @@ class FreefallWindowsGUI:
         self.max_turns_var = tk.StringVar(value="30")
         self.hide_pw_var = tk.BooleanVar(value=True)
         self.auto_approve_var = tk.BooleanVar(value=False)
+        self.allow_system_tools_var = tk.BooleanVar(value=False)
         self.audit_resume_var = tk.BooleanVar(value=False)
         self.max_audit_passes_var = tk.StringVar(value="2")
         self.overlay_var = tk.BooleanVar(value=True)
@@ -710,10 +722,31 @@ class FreefallWindowsGUI:
         header = tk.Frame(self.root, bg=BG)
         header.pack(fill="x", padx=16, pady=(14, 6))
         ttk.Label(header, text="Freefall", style="Title.TLabel").pack(side="left")
-        ttk.Label(header, text="  Windows Desktop Preview", foreground=MUTED, background=BG).pack(side="left")
+        if self.is_admin:
+            tk.Label(
+                header,
+                text="  ADMIN MODE  ",
+                bg=DANGER,
+                fg="#ffffff",
+                font=("Segoe UI", 8, "bold"),
+                padx=4,
+                pady=2,
+            ).pack(side="left", padx=(8, 0))
+        else:
+            ttk.Label(header, text="  Windows Desktop Preview", foreground=MUTED, background=BG).pack(side="left")
 
         self.brain_btn = ttk.Button(header, text="Start Brain", style="Primary.TButton", command=self._toggle_brain, takefocus=False)
         self.brain_btn.pack(side="right")
+
+        if not self.is_admin and sys.platform == "win32":
+            self.admin_btn = ttk.Button(
+                header,
+                text="Restart as Admin",
+                style="Ghost.TButton",
+                command=self._restart_as_admin,
+                takefocus=False,
+            )
+            self.admin_btn.pack(side="right", padx=(0, 8))
 
         self.hud_btn = ttk.Button(header, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False)
         self.hud_btn.pack(side="right", padx=(0, 8))
@@ -843,6 +876,23 @@ class FreefallWindowsGUI:
         ).pack(side="left", padx=(0, 12))
         ttk.Checkbutton(opt_row, text="Offline (--fake)", variable=self.fake_var).pack(side="left")
 
+        admin_row = ttk.Frame(ctrl_card, style="Card.TFrame")
+        admin_row.pack(fill="x", pady=(6, 0))
+        ttk.Checkbutton(
+            admin_row,
+            text="Allow Admin / System Tools (Services, Regedit, Device Manager, Terminal — each asks first)",
+            variable=self.allow_system_tools_var,
+            command=self._on_allow_system_tools_toggle,
+        ).pack(side="left")
+        if self.is_admin:
+            ttk.Label(
+                admin_row,
+                text="  • Running elevated (can control Admin windows & Settings)",
+                foreground=DANGER,
+                background=CARD,
+                font=("Segoe UI", 9, "bold"),
+            ).pack(side="left")
+
         # Prompt card
         prompt_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
         prompt_card.pack(fill="x", **pad)
@@ -937,17 +987,73 @@ class FreefallWindowsGUI:
     def _on_auto_approve_toggle(self) -> None:
         if not self.auto_approve_var.get():
             return
+        admin_note = (
+            "\n\nWARNING: Freefall is currently running as ADMINISTRATOR — auto-approve increases the risk "
+            "from untrusted webpages or documents."
+            if self.is_admin
+            else ""
+        )
         ok = messagebox.askyesno(
             "Enable Auto-Approve?",
             "This automatically approves non-critical actions (like typing and file actions).\n\n"
-            "Critical actions (credentials, payments, signatures, closing apps) will STILL "
-            "prompt with a confirmation dialog.\n\n"
+            "Critical actions (credentials, payments, signatures, closing apps, and admin tool launches) "
+            "will STILL prompt with a confirmation dialog."
+            f"{admin_note}\n\n"
             "Do you want to enable auto-approve for non-critical actions?",
             icon="warning",
             parent=self.root,
         )
         if not ok:
             self.auto_approve_var.set(False)
+
+    def _on_allow_system_tools_toggle(self) -> None:
+        if not self.allow_system_tools_var.get():
+            return
+        ok = messagebox.askyesno(
+            "Allow Admin / System Tools?",
+            "This allows Freefall to request opening allowlisted Windows admin & settings tools "
+            "(Services, Device Manager, Event Viewer, Disk Management, Firewall, Regedit, "
+            "PowerShell, Command Prompt, Windows Terminal, and Control Panel applets).\n\n"
+            "Every launch will STILL require your Yes/No confirmation popup (default No), "
+            "and no arbitrary shell commands are allowed.\n\n"
+            "Enable for this session?",
+            icon="warning",
+            parent=self.root,
+        )
+        if not ok:
+            self.allow_system_tools_var.set(False)
+
+    def _restart_as_admin(self) -> None:
+        if sys.platform != "win32":
+            return
+        ok = messagebox.askyesno(
+            "Restart as Administrator?",
+            "Running Freefall as Administrator lets it control elevated Windows 11 apps "
+            "(Task Manager, Settings, Regedit, Services, etc.) and makes Esc+Esc work on admin windows.\n\n"
+            "SECURITY WARNING: Only use Admin Mode while actively changing system settings. "
+            "Avoid browsing untrusted websites/emails in Admin Mode due to prompt-injection risk.\n\n"
+            "Restart with a Windows UAC prompt now?",
+            icon="warning",
+            parent=self.root,
+        )
+        if not ok:
+            return
+        try:
+            # ShellExecuteW returns > 32 on success; 0..32 means cancelled/error.
+            res = ctypes.windll.shell32.ShellExecuteW(
+                None,
+                "runas",
+                sys.executable,
+                "-m freefall.windows_gui",
+                str(self.repo_root),
+                1,
+            )
+            if int(res) > 32:
+                self._on_close()
+            else:
+                self._emit("Administrator elevation cancelled or refused by Windows.", "warn")
+        except Exception as exc:
+            self._emit(f"Failed to restart as Administrator: {exc}", "err")
 
     def _play_chime(self, wake: bool) -> None:
         if sys.platform != "win32":
@@ -1191,6 +1297,8 @@ class FreefallWindowsGUI:
             args.append("--auto-approve")
         else:
             args.append("--confirm-dialog")
+        if self.allow_system_tools_var.get():
+            args.append("--allow-system-tools")
         if not self.hide_pw_var.get():
             args.append("--show-password-managers")
 

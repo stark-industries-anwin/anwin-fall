@@ -22,6 +22,9 @@ pub enum OpenTarget {
     Program(&'static str),
     /// Try allowlisted fixed installation paths in order.
     Candidates(&'static [&'static str]),
+    /// Allowlisted Windows admin/system console (`--allow-system-tools` only).
+    /// Callers MUST obtain explicit user confirmation before launching.
+    AdminProgram(&'static str),
 }
 
 /// File extensions that must never be launched directly from an arbitrary path.
@@ -90,6 +93,19 @@ pub fn resolve_open_target(
     user_profile: Option<&Path>,
     exists_fn: &dyn Fn(&Path) -> bool,
 ) -> Result<OpenTarget, String> {
+    resolve_open_target_with_admin(raw, user_profile, exists_fn, false)
+}
+
+/// Same as [`resolve_open_target`], plus an explicit opt-in allowlist of Windows
+/// system/admin consoles (`.msc`, `.cpl`, `regedit`, `powershell`, `cmd`, `wt`)
+/// when `allow_system_tools` is true. Every `AdminProgram` returned MUST be
+/// confirmed interactively by the user before spawning.
+pub fn resolve_open_target_with_admin(
+    raw: &str,
+    user_profile: Option<&Path>,
+    exists_fn: &dyn Fn(&Path) -> bool,
+    allow_system_tools: bool,
+) -> Result<OpenTarget, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.len() > 260
@@ -138,7 +154,7 @@ pub fn resolve_open_target(
         return Ok(OpenTarget::Uri(uri));
     }
 
-    // 3. Explicit allowlist of safe GUI desktop apps (no shells/interpreters).
+    // 3. Explicit allowlist of safe GUI desktop apps.
     if let Some(candidates) = match key {
         "chrome" | "google chrome" => Some(
             &[
@@ -185,6 +201,33 @@ pub fn resolve_open_target(
         _ => None,
     } {
         return Ok(OpenTarget::Program(program));
+    }
+
+    // 3b. Opt-in allowlist of Windows administrative & system settings tools.
+    if allow_system_tools
+        && let Some(admin_program) = match key {
+            "powershell" => Some("powershell.exe"),
+            "cmd" | "command prompt" => Some("cmd.exe"),
+            "terminal" | "windows terminal" => Some("wt.exe"),
+            "regedit" | "registry editor" => Some("regedit.exe"),
+            "msconfig" | "system configuration" => Some("msconfig.exe"),
+            "services" | "services.msc" => Some("services.msc"),
+            "device manager" | "devmgmt" | "devmgmt.msc" => Some("devmgmt.msc"),
+            "event viewer" | "eventvwr" | "eventvwr.msc" => Some("eventvwr.msc"),
+            "disk management" | "diskmgmt" | "diskmgmt.msc" => Some("diskmgmt.msc"),
+            "computer management" | "compmgmt" | "compmgmt.msc" => Some("compmgmt.msc"),
+            "group policy" | "gpedit" | "gpedit.msc" => Some("gpedit.msc"),
+            "local security policy" | "secpol" | "secpol.msc" => Some("secpol.msc"),
+            "firewall" | "windows firewall" | "wf.msc" => Some("wf.msc"),
+            "network connections" | "ncpa" | "ncpa.cpl" => Some("ncpa.cpl"),
+            "system properties" | "sysdm" | "sysdm.cpl" => Some("sysdm.cpl"),
+            "programs" | "programs and features" | "appwiz" | "appwiz.cpl" => Some("appwiz.cpl"),
+            "power options" | "powercfg" | "powercfg.cpl" => Some("powercfg.cpl"),
+            "sound settings" | "mmsys" | "mmsys.cpl" => Some("mmsys.cpl"),
+            _ => None,
+        }
+    {
+        return Ok(OpenTarget::AdminProgram(admin_program));
     }
 
     // 4. Reject arbitrary URI schemes (e.g. file:, javascript:, ms-msdt:, etc.).
@@ -319,5 +362,44 @@ mod tests {
         assert!(!is_secret_env("PATH"));
         assert!(!is_secret_env("USERPROFILE"));
         assert!(!is_secret_env("SystemRoot"));
+    }
+
+    #[test]
+    fn admin_tools_require_opt_in_and_still_block_injection() {
+        for tool in [
+            "powershell",
+            "cmd",
+            "terminal",
+            "regedit",
+            "services",
+            "devmgmt.msc",
+            "ncpa.cpl",
+            "wf.msc",
+        ] {
+            assert!(
+                resolve_open_target_with_admin(tool, None, &never_exists, false).is_err(),
+                "{tool} must be refused without opt-in"
+            );
+            assert!(
+                matches!(
+                    resolve_open_target_with_admin(tool, None, &never_exists, true),
+                    Ok(OpenTarget::AdminProgram(_))
+                ),
+                "{tool} should resolve as AdminProgram when opted in"
+            );
+        }
+        // Injection/arbitrary commands stay refused even with allow_system_tools=true.
+        for bad in [
+            "powershell -Command whoami",
+            "cmd /c dir",
+            "regedit /s evil.reg",
+            r"\\attacker\share\evil.msc",
+            "unknown-admin-tool",
+        ] {
+            assert!(
+                resolve_open_target_with_admin(bad, None, &never_exists, true).is_err(),
+                "expected refusal for {bad:?} even with opt-in"
+            );
+        }
     }
 }

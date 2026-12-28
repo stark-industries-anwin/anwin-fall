@@ -44,6 +44,10 @@ pub struct Args {
     /// Prompt the user via the OS interactive confirmation dialog on
     /// `confirm.request` instead of silently denying.
     pub confirm_dialog: bool,
+    /// Allow opening an explicit allowlist of Windows system/admin consoles
+    /// (Settings CPL/MSC, Regedit, Services, Terminal, etc.), each requiring
+    /// an interactive confirmation prompt before launch.
+    pub allow_system_tools: bool,
     /// Send password manager windows as they are (`--show-password-managers`);
     /// by default every frame blacks them out.
     pub show_password_managers: bool,
@@ -60,6 +64,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         yes: false,
         auto_approve: false,
         confirm_dialog: false,
+        allow_system_tools: false,
         show_password_managers: false,
     };
     let mut it = args.iter();
@@ -75,6 +80,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--yes" => a.yes = true,
             "--auto-approve" => a.auto_approve = true,
             "--confirm-dialog" => a.confirm_dialog = true,
+            "--allow-system-tools" => a.allow_system_tools = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -91,7 +97,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes] [--confirm-dialog] [--auto-approve] [--show-password-managers]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes] [--confirm-dialog] [--allow-system-tools] [--auto-approve] [--show-password-managers]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
