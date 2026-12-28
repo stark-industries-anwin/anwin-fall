@@ -22,7 +22,56 @@
 
 Freefall is a voice and screen agent for Mac, Windows and Linux (Windows and Linux in preview) that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
-## Install
+---
+
+## 🪟 Windows Edition — Quick Start & How to Run
+
+> **Forked from [`walidboulanouar/freefall`](https://github.com/walidboulanouar/freefall)** — This fork adds a **Windows Desktop GUI (`windows_gui.py`)**, **Drive Mode consent**, **`open_app`**, **`Ctrl+Space` Push-to-Talk**, **Floating HUD**, **Win32 Click-Through Overlay**, **Gemini Thinking Effort**, **Password-Field Redaction**, and a **prebuilt `bin/freefall-windows.exe`**.  
+> 🎥 **Live Windows Setup & Demo Video:** [https://youtu.be/uavgdLdABY4](https://youtu.be/uavgdLdABY4)  
+> 🛠️ **Feel free to update the code!** Fork it, experiment, improve Windows compatibility, and share how much % works on your PC.
+
+### 1. Prerequisites
+- **Windows 10 / 11 (64-bit)**
+- **Python 3.12+** (make sure **"Add python.exe to PATH"** is checked during install)
+- **Git** (`winget install --id Git.Git -e --source winget`)
+- *(Optional — only if you want to modify/rebuild the Rust client)*: **Rust (`rustup`)** + **Visual Studio 2022 Build Tools (C++ workload)**. Prebuilt `bin\freefall-windows.exe` is already included!
+
+### 2. Clone & Install Dependencies
+Open **PowerShell** or **Command Prompt** and run:
+
+```powershell
+git clone https://github.com/Sivasankar-coder/freefall.git
+cd freefall
+pip install -e ".[voice]"
+```
+
+*(Optional — if you also want local offline speech recognition like `parakeet:v3` / `whisper`, run:)*
+```powershell
+pip install -e ".[voice,local-stt]"
+```
+
+### 3. Run the Freefall Windows App
+1. **Double-click `Launch Freefall GUI.cmd`** (or run `python -m freefall.windows_gui` in your terminal).
+2. Inside the **Freefall for Windows** GUI:
+   - **Brain / Model Provider:** Select a **Gemini** model (e.g., `gemini:gemini-3.5-flash-lite` or `gemini:gemini-3.8-flash`) for fast cloud execution, or **Ollama** for local models.
+   - **API Key:** Paste your **Google AI Studio API Key** (session-only, never saved to disk).
+   - **Voice STT:** Select **Gemini** (supports Tamil + English) or an offline model via **Speech Models**.
+   - **Voice Mode:** Keep **Push-to-Talk (`Ctrl+Space`)**.
+   - **Mode:** Select **`drive`** (full mouse & keyboard control) — or test safely with `dry-run` / `guide` first.
+3. Click **Start Brain**, then click the **Voice** button to turn Voice ON.
+4. **Hold `Ctrl+Space`** from any window, speak your command (e.g., *"Open Edge and open YouTube"*), and **release `Ctrl+Space`** to execute!
+5. **Emergency Stop:** Press **`Esc` twice** at any time to stop all actions immediately.
+
+### 4. (Optional) Rebuild Rust Client from Source
+If you edit any Rust files under `clients/`, run:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_and_build.ps1
+```
+Full technical changelog & architecture details: see [`FREEFALL_WINDOWS_CHANGES.md`](FREEFALL_WINDOWS_CHANGES.md).
+
+---
+
+## Install (Upstream Original Docs)
 
 > **Security:** the only official downloads are the release assets at [https://github.com/walidboulanouar/freefall/releases](https://github.com/walidboulanouar/freefall/releases) and the one-line installer from [https://walidboulanouar.github.io/freefall](https://walidboulanouar.github.io/freefall/) (the `install.sh` command below) or [freefall.run](https://freefall.run). Check each download against the release's `SHA256SUMS` before you install it. Copies of this README elsewhere may point to other files: report a look-alike repo or site in [an issue](https://github.com/walidboulanouar/freefall/issues).
 
