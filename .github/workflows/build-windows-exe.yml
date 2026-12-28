@@ -1,0 +1,83 @@
+name: Build Windows 11 Binary
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, win11-hardened-toggle-mic]
+    paths:
+      - "clients/**"
+      - "src/freefall/windows_*.py"
+      - "src/freefall/cli.py"
+      - "src/freefall/server/**"
+      - "src/freefall/audio/stt.py"
+      - ".github/workflows/build-windows-exe.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "clients/**"
+      - "src/freefall/windows_*.py"
+      - "src/freefall/cli.py"
+      - "src/freefall/server/**"
+      - "src/freefall/audio/stt.py"
+      - ".github/workflows/build-windows-exe.yml"
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  build-windows:
+    name: Test & Build freefall-windows.exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup target add x86_64-pc-windows-msvc --toolchain "$RUST_TOOLCHAIN"
+
+      - name: Run Python hardening tests
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[voice]" pytest
+          pytest -v tests/test_windows_hardening.py
+
+      - name: Run Rust unit tests
+        shell: bash
+        run: |
+          rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml -p freefall-client-core -p freefall-windows --lib
+
+      - name: Build release freefall-windows.exe
+        shell: bash
+        run: |
+          rustup run "$RUST_TOOLCHAIN" cargo build --locked --release --manifest-path clients/Cargo.toml -p freefall-windows --target x86_64-pc-windows-msvc
+
+      - name: Stage binary and SHA-256 checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $src = "clients/target/x86_64-pc-windows-msvc/release/freefall-windows.exe"
+          $dst = "dist/freefall-windows.exe"
+          Copy-Item -Force $src $dst
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $dst).Hash.ToLowerInvariant()
+          "$hash  freefall-windows.exe" | Set-Content -Encoding ascii "dist/freefall-windows.exe.sha256"
+          Write-Host "SHA-256: $hash"
+
+      - name: Upload Windows binary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: freefall-windows-x64
+          path: |
+            dist/freefall-windows.exe
+            dist/freefall-windows.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
