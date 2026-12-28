@@ -143,6 +143,41 @@ pub fn hidden_rects(hide: &[[f64; 4]], display: [f64; 4]) -> Vec<[f64; 4]> {
     hide.iter().filter_map(|r| intersect(*r, display)).collect()
 }
 
+/// Global-point rectangles of every secure (password) field belonging to
+/// `binding` inside an accessibility tree read for `region` at `frame` size.
+/// Used to black out password fields in captured screenshots before JPEG encoding.
+pub fn secure_field_rects(tree: &[AxNode], binding: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Vec<[f64; 4]> {
+    if frame[0] == 0 || frame[1] == 0 || region[2] <= 0.0 || region[3] <= 0.0 {
+        return Vec::new();
+    }
+    let sx = region[2] / frame[0] as f64;
+    let sy = region[3] / frame[1] as f64;
+    let mut out = Vec::new();
+    let mut stack: Vec<&AxNode> = tree.iter().rev().collect();
+    while let Some(node) = stack.pop() {
+        if node.owner != Some(binding) {
+            continue;
+        }
+        if node.secure || node.role == SECURE_ROLE {
+            let [x, y, w, h] = node.rect;
+            if w > 0 && h > 0 {
+                let global = [
+                    region[0] + x as f64 * sx,
+                    region[1] + y as f64 * sy,
+                    w as f64 * sx,
+                    h as f64 * sy,
+                ];
+                if let Some(clipped) = intersect(global, region) {
+                    out.push(clipped);
+                }
+            }
+            continue;
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    out
+}
+
 /// `rect` minus every rect in `above`: the part of a window that windows in
 /// front of it leave visible, as non-overlapping rects (empty when covered).
 pub fn visible_parts(rect: [f64; 4], above: &[[f64; 4]]) -> Vec<[f64; 4]> {
@@ -915,5 +950,36 @@ mod tests {
             ),
             vec![[0.0, 0.0, 10.0, 5.0]]
         );
+    }
+
+    #[test]
+    fn secure_field_rects_maps_owned_password_fields_to_global_points() {
+        let target = TargetBinding { pid: 7, start_time: 99 };
+        let other = TargetBinding { pid: 8, start_time: 99 };
+        let tree = vec![AxNode {
+            role: "window".into(),
+            owner: Some(target),
+            rect: [0, 0, 400, 300],
+            children: vec![
+                AxNode {
+                    role: SECURE_ROLE.into(),
+                    secure: true,
+                    owner: Some(target),
+                    rect: [10, 20, 100, 30],
+                    ..Default::default()
+                },
+                AxNode {
+                    role: SECURE_ROLE.into(),
+                    secure: true,
+                    owner: Some(other),
+                    rect: [50, 50, 100, 30],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }];
+        let region = [100.0, 200.0, 800.0, 600.0];
+        let rects = secure_field_rects(&tree, target, region, [400, 300]);
+        assert_eq!(rects, vec![[120.0, 240.0, 200.0, 60.0]]);
     }
 }

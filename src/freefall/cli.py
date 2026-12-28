@@ -1858,6 +1858,12 @@ def cmd_serve(args):
     if not 0 <= args.port <= 65535:
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("FREEFALL_OWNER_TOKEN"):
+        print(
+            f"error: refusing to bind brain to non-loopback host {args.host!r} without FREEFALL_OWNER_TOKEN set.",
+            file=sys.stderr,
+        )
+        return 2
     print(
         f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
         flush=True,

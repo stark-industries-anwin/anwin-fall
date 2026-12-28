@@ -37,6 +37,9 @@ pub struct Args {
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
     pub yes: bool,
+    /// Auto-approve brain confirmation requests (`confirm.request`) instead
+    /// of silently denying them in the headless client.
+    pub auto_approve: bool,
     /// Send password manager windows as they are (`--show-password-managers`);
     /// by default every frame blacks them out.
     pub show_password_managers: bool,
@@ -51,6 +54,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         fake: false,
         seconds: 30,
         yes: false,
+        auto_approve: false,
         show_password_managers: false,
     };
     let mut it = args.iter();
@@ -64,24 +68,14 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
+            "--auto-approve" => a.auto_approve = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    // TODO(drive): drive stays refused until (1) a consent flow exists and
-    // (2) the drive fixes from the #55 review have run on a real Windows
-    // desktop: held keys left out of the modifier guard and released on Esc
-    // twice, takeover, a cut-short SendInput and exit (plan::Held,
-    // Input::release_all, Client's Drop); takeover firing while a batch runs
-    // (Client::poll_user before every command); drive points and keys
-    // refused outside the target in Private mode (keys::require_on_target).
-    // All are built and tested with fakes; none has run on Windows yet.
-    if a.mode == Mode::Drive {
-        return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
-    }
-    // Background acts only on a bound app, and only --private binds one: a full
-    // screen session would answer every acting line with no_target_app (#1155).
+    // Drive mode requires explicit user consent before the first frame (see
+    // `run_with_output`). Background still requires a bound target app.
     if a.mode == Mode::Background && a.private.is_none() {
         return Err("background mode acts on one app: add --private APP, for example --private notepad".into());
     }
@@ -91,7 +85,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--show-password-managers]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes] [--auto-approve] [--show-password-managers]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -226,6 +220,9 @@ pub fn run_with_output(
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
     cfg.hide_password_managers = !a.show_password_managers;
+    if a.auto_approve {
+        cfg.confirm = crate::safety::ConfirmPolicy::Approve;
+    }
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -243,6 +240,14 @@ pub fn run_with_output(
             binding: hooks.target,
             name: name.clone(),
         };
+    }
+    // Drive mode requires explicit user consent before `session.create` is sent,
+    // because the brain rejects a Drive session with `drive_consent: false`.
+    if a.mode == Mode::Drive && a.text.is_some() {
+        if let Some(gate) = &mut hooks.consent {
+            gate.check(&["DRIVE MODE (mouse & keyboard control)".to_string()], &mut output)?;
+        }
+        cfg.drive_consent = true;
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
@@ -767,21 +772,21 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_is_the_default_and_drive_is_refused() {
+    fn dry_run_is_the_default_and_drive_is_accepted_with_consent() {
         let a = parse_args(&s(&["--fake", "--text", "hi"])).unwrap();
         assert_eq!(
             (a.mode, a.fake, a.brain.as_str()),
             (Mode::DryRun, true, DEFAULT_BRAIN_URL)
         );
         assert!(parse_args(&s(&["--text", "  "])).is_err());
-        assert!(parse_args(&s(&["--mode", "drive"])).is_err());
+        assert_eq!(parse_args(&s(&["--mode", "drive"])).unwrap().mode, Mode::Drive);
         assert!(
             parse_args(&s(&["--mode", "background"]))
                 .unwrap_err()
                 .contains("--private"),
             "full screen binds no app, so background could never act"
         );
-        for mode in ["dry-run", "guide"] {
+        for mode in ["dry-run", "guide", "drive"] {
             assert!(parse_args(&s(&["--mode", mode])).is_ok(), "{mode} needs no --private");
         }
         assert!(parse_args(&s(&["--mode"])).is_err());

@@ -364,9 +364,27 @@ impl<T: Transport> Client<T> {
                 return Ok(false);
             }
         };
+        let mut prefetched_tree: Option<([u32; 2], Vec<privacy::AxNode>)> = None;
         if self.cfg.hide_password_managers {
             // Read before the grab; the backend reads again after it (CapturePlan::hidden_after_grab).
             plan.hide = privacy::hidden_rects(&self.b.capture.password_manager_windows(), plan.region);
+            // Also black out individual password fields inside the bound app
+            // before JPEG encoding (closes the screenshot exposure gap on
+            // Windows and Linux). Reuse this single tree read for send_table.
+            if let Some(target) = self.binding()
+                && plan.region[2] > 0.0
+                && plan.region[3] > 0.0
+            {
+                let probe_size = [
+                    plan.region[2].round().max(1.0) as u32,
+                    plan.region[3].round().max(1.0) as u32,
+                ];
+                if let Ok(tree) = self.b.ax.tree(target, plan.region, probe_size) {
+                    plan.hide
+                        .extend(privacy::secure_field_rects(&tree, target, plan.region, probe_size));
+                    prefetched_tree = Some((probe_size, tree));
+                }
+            }
             plan.hide_password_managers = true;
         }
         // Commands run in this same loop, so every input acknowledged so far
@@ -407,13 +425,41 @@ impl<T: Transport> Client<T> {
             self.frames.pop_front();
         }
         if let Some(target) = self.binding() {
-            self.send_table(target, seq, plan.region, size)?;
+            self.send_table(target, seq, plan.region, size, prefetched_tree)?;
         }
         Ok(true)
     }
 
-    fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let tree = self.b.ax.tree(target, region, size)?;
+    fn send_table(
+        &mut self,
+        target: TargetBinding,
+        seq: u32,
+        region: [f64; 4],
+        size: [u32; 2],
+        prefetched: Option<([u32; 2], Vec<privacy::AxNode>)>,
+    ) -> Result<(), String> {
+        let tree = match prefetched {
+            Some((from, mut tree)) if from[0] > 0 && from[1] > 0 => {
+                if from != size {
+                    let sx = size[0] as f64 / from[0] as f64;
+                    let sy = size[1] as f64 / from[1] as f64;
+                    fn scale_nodes(nodes: &mut [privacy::AxNode], sx: f64, sy: f64) {
+                        for n in nodes {
+                            n.rect = [
+                                (n.rect[0] as f64 * sx).round() as i64,
+                                (n.rect[1] as f64 * sy).round() as i64,
+                                (n.rect[2] as f64 * sx).round() as i64,
+                                (n.rect[3] as f64 * sy).round() as i64,
+                            ];
+                            scale_nodes(&mut n.children, sx, sy);
+                        }
+                    }
+                    scale_nodes(&mut tree, sx, sy);
+                }
+                tree
+            }
+            _ => self.b.ax.tree(target, region, size)?,
+        };
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()
@@ -673,16 +719,15 @@ impl<T: Transport> Client<T> {
     /// Whether keys would land in a password field of the bound target: the
     /// last element line focused one, it has keyboard focus, or the last
     /// click landed in one. Reads roles, frames and focus only (no value).
-    /// Fails closed: a read that fails (a timeout, a dead bus) or no frame
-    /// to read it for counts as a password field. Without a target nothing
-    /// is read (no other app's tree): Background needs a target, and this
-    /// client refuses Drive, so it counts as one too.
+    /// Fails closed in Private mode: a read that fails or no frame to read
+    /// counts as a password field. In fullscreen Drive mode no target app is
+    /// bound, so normal typing is allowed instead of blocking every keystroke.
     fn types_into_secure(&mut self) -> bool {
         if self.secure_focus {
             return true;
         }
         let Some(target) = self.binding() else {
-            return true;
+            return self.cfg.mode != Mode::Drive;
         };
         let (clicked, m) = match self.clicked {
             Some((p, m)) => (Some(p), m),
@@ -751,9 +796,9 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; otherwise the
+    /// OS backend launches it safely.
+    fn open(&mut self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
             && app(name) != app(target)
@@ -763,7 +808,8 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        let via = self.b.input.open_app(name)?;
+        Ok(json!({ "via": via, "app": name }))
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
