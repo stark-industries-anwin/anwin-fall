@@ -778,7 +778,10 @@ mod tests {
             let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
             assert_eq!(outcome, expected);
             assert_eq!(*h.grabs.borrow(), frames);
-            assert_eq!(h.ax_reads.borrow().len(), frames as usize);
+            // Private mode with password redaction on does one pre-grab read
+            // at region size and one exact-size read when FakeCapture's fixture
+            // dimensions differ from the cropped region.
+            assert_eq!(h.ax_reads.borrow().len(), frames as usize * 2);
         };
         check(&["done"], u64::MAX, Ok(()), 1);
         check(&["stopped"], 2, Err("task stopped".into()), 1);
