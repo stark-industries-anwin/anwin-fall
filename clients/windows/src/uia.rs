@@ -347,6 +347,18 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>, backgr
     })
 }
 
+/// HRESULTs from UIA `GetFocusedElement` / `CurrentIsPassword` that indicate a
+/// transient focus transition or a control that does not implement the property
+/// rather than an access-denied or unexpected COM failure.
+pub fn is_ignorable_focus_hresult(hr: i32) -> bool {
+    matches!(
+        hr as u32,
+        0x8004_0201 // UIA_E_ELEMENTNOTAVAILABLE
+        | 0x8004_0204 // UIA_E_NOTSUPPORTED
+        | 0x8000_4001 // E_NOTIMPL
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,5 +713,15 @@ mod tests {
         ));
         // Drive mode (background=false) keeps Focus.
         assert_eq!(plan_act(&button, &AxAction::Focus, None, false).unwrap(), UiaAct::Focus);
+    }
+
+    #[test]
+    fn ignorable_focus_hresults_exclude_access_denied() {
+        assert!(is_ignorable_focus_hresult(0x8004_0201_u32 as i32)); // UIA_E_ELEMENTNOTAVAILABLE
+        assert!(is_ignorable_focus_hresult(0x8004_0204_u32 as i32)); // UIA_E_NOTSUPPORTED
+        assert!(is_ignorable_focus_hresult(0x8000_4001_u32 as i32)); // E_NOTIMPL
+        assert!(!is_ignorable_focus_hresult(0x8007_0005_u32 as i32)); // E_ACCESSDENIED
+        assert!(!is_ignorable_focus_hresult(0x8000_4005_u32 as i32)); // E_FAIL
+        assert!(!is_ignorable_focus_hresult(0));
     }
 }

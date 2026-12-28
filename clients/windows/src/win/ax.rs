@@ -299,9 +299,16 @@ impl Accessibility for WinAx {
     fn focused_is_secure(&mut self) -> Result<Option<bool>, String> {
         // SAFETY: read-only UIA focus query on this thread's COM MTA client.
         unsafe {
-            let el = self.uia.GetFocusedElement().map_err(err("focused element"))?;
-            let is_pw = el.CurrentIsPassword().map_err(err("focused is_password"))?;
-            Ok(Some(is_pw.as_bool()))
+            let el = match self.uia.GetFocusedElement() {
+                Ok(el) => el,
+                Err(e) if uia::is_ignorable_focus_hresult(e.code().0) => return Ok(None),
+                Err(e) => return Err(err("focused element")(e)),
+            };
+            match el.CurrentIsPassword() {
+                Ok(is_pw) => Ok(Some(is_pw.as_bool())),
+                Err(e) if uia::is_ignorable_focus_hresult(e.code().0) => Ok(None),
+                Err(e) => Err(err("focused is_password")(e)),
+            }
         }
     }
 }

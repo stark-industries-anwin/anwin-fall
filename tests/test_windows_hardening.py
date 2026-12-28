@@ -145,3 +145,99 @@ def test_owner_token_length_and_cli_serve_rejects_short_token(monkeypatch):
 def test_windows_gui_compiles_cleanly():
     gui_path = Path(__file__).resolve().parents[1] / "src" / "freefall" / "windows_gui.py"
     py_compile.compile(str(gui_path), doraise=True)
+
+
+def test_settings_store_roundtrip_and_never_writes_plaintext_key(tmp_path):
+    from freefall.windows_settings import GuiSettingsStore, default_settings_dir, sanitize_settings
+
+    # Windows path resolution uses LOCALAPPDATA.
+    win_dir = default_settings_dir(env={"LOCALAPPDATA": r"C:\TestHome\AppData\Local"}, platform="win32")
+    assert str(win_dir).endswith("Freefall")
+
+    # Mock DPAPI wrapper to test encrypted storage behavior on any OS.
+    store = GuiSettingsStore(
+        tmp_path,
+        protect=lambda b: b"ENC:" + b[::-1],
+        unprotect=lambda b: b[4:][::-1] if b.startswith(b"ENC:") else (_ for _ in ()).throw(ValueError("bad")),
+        secure_storage_available=True,
+    )
+    store.save_settings(
+        {
+            "provider": "gemini:gemini-3.8-flash",
+            "mode": "drive",
+            "scope": "fullscreen",
+            "stt": "gemini:gemini-3.5-flash-lite",
+            "mic_device": "USB Headset Mic",
+            "api_key": "SUPER-SECRET-MUST-NOT-BE-IN-JSON",
+            "seconds": "180",
+            "max_turns": "40",
+            "remember_api_key": True,
+        }
+    )
+    raw_json = store.settings_path.read_text(encoding="utf-8")
+    assert "SUPER-SECRET-MUST-NOT-BE-IN-JSON" not in raw_json
+
+    loaded = store.load_settings()
+    assert loaded["mode"] == "drive"
+    assert loaded["mic_device"] == "USB Headset Mic"
+    assert loaded["seconds"] == "180"
+    assert loaded["max_turns"] == "40"
+
+    assert store.save_api_key("my-gemini-key-123") is True
+    assert b"my-gemini-key-123" not in store.key_path.read_bytes()
+    assert store.load_api_key() == "my-gemini-key-123"
+
+    # Bad values fall back safely (e.g. non-loopback brain URL, invalid mode/bounds).
+    sanitized = sanitize_settings(
+        {
+            "url": "ws://evil.example.com:8765/v1/session",
+            "mode": "godmode",
+            "seconds": "-5",
+            "max_turns": "99999",
+            "toggle_hotkey": "Win+X",
+        }
+    )
+    assert sanitized["url"] == "ws://127.0.0.1:8765/v1/session"
+    assert sanitized["mode"] == "dry-run"
+    assert sanitized["seconds"] == "300"
+    assert sanitized["max_turns"] == "30"
+    assert sanitized["toggle_hotkey"] == "Ctrl+Space"
+
+    assert store.delete_api_key() is True
+    assert store.load_api_key() == ""
+
+
+def test_settings_store_refuses_plaintext_when_dpapi_unavailable(tmp_path):
+    from freefall.windows_settings import GuiSettingsStore
+
+    store = GuiSettingsStore(tmp_path, secure_storage_available=False)
+    assert store.save_api_key("should-not-save") is False
+    assert not store.key_path.exists()
+    assert store.load_api_key() == ""
+
+
+def test_voice_helpers_classify_and_resolve_mic():
+    import pytest
+
+    pytest.importorskip("tkinter")
+    import freefall.windows_gui as gui
+
+    devices = [(0, "Built-in Mic"), (3, "HyperX Cloud Headset")]
+    assert gui.resolve_input_device("System default", devices) is None
+    assert gui.resolve_input_device("HyperX Cloud Headset", devices) == 3
+    assert gui.resolve_input_device("hyperx", devices) == 3
+    assert gui.resolve_input_device("Missing Mic", devices) is None
+
+    assert gui.dbfs_to_level(-120.0) == 0.0
+    assert gui.dbfs_to_level(0.0) == 1.0
+    assert 0.2 < gui.dbfs_to_level(-40.0) < 0.7
+
+    assert gui.classify_voice_transcript("")[0] == "ignore"
+    assert gui.classify_voice_transcript("[BLANK_AUDIO]")[0] == "ignore"
+    assert gui.classify_voice_transcript("okay")[0] == "ignore"
+    assert gui.classify_voice_transcript("hi")[0] == "ignore"
+    assert gui.classify_voice_transcript("stop")[0] == "stop"
+    assert gui.classify_voice_transcript("open notepad and write hello") == (
+        "command",
+        "open notepad and write hello",
+    )
