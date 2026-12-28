@@ -208,15 +208,22 @@ class ProviderGrounder:
 
         self.spec = spec
         self.provider = get_provider(spec, config)
+        self._fallback_provider = None
+        if spec.startswith("gemini-computer-use:"):
+            try:
+                model_name = spec.split(":", 1)[1]
+                self._fallback_provider = get_provider(f"gemini:{model_name}", config)
+            except Exception:
+                self._fallback_provider = None
         self.name = spec
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
 
-    async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
+    async def _locate_with(self, provider, target: str, frame: Frame) -> tuple[int, int] | None:
         from ..commands import GRID, NORM1000, coordinate_space, grid_to_frame
 
-        grid = coordinate_space(self.provider) == NORM1000  # e.g. Gemini models point on a 0-1000 grid
+        grid = coordinate_space(provider) == NORM1000
         units = (
             f"on a 0-{GRID} grid (0 0 top-left, {GRID} {GRID} bottom-right)"
             if grid
@@ -232,9 +239,9 @@ class ProviderGrounder:
         ]
         text = ""
         self.calls += 1
-        async for chunk in self.provider.stream(msgs, images=[frame], max_tokens=200):
+        async for chunk in provider.stream(msgs, images=[frame], max_tokens=200):
             text += chunk
-        t = getattr(self.provider, "timing", None)
+        t = getattr(provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0
         self.output_tokens += getattr(t, "output_tokens", 0) or 0
         for line in text.splitlines():
@@ -245,6 +252,24 @@ class ProviderGrounder:
                 p = parse_line(line, width=frame.width, height=frame.height)
             if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
                 return int(p.args["x"]), int(p.args["y"])
+        return None
+
+    async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
+        try:
+            pt = await self._locate_with(self.provider, target, frame)
+            if pt is not None:
+                return pt
+        except Exception as exc:
+            import sys
+
+            print(f"grounder ({self.name}) error: {type(exc).__name__}: {exc}"[:200], file=sys.stderr, flush=True)
+        if self._fallback_provider is not None:
+            try:
+                return await self._locate_with(self._fallback_provider, target, frame)
+            except Exception as exc:
+                import sys
+
+                print(f"grounder fallback error: {type(exc).__name__}: {exc}"[:200], file=sys.stderr, flush=True)
         return None
 
 

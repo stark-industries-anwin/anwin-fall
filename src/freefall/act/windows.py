@@ -228,9 +228,40 @@ class WindowsBackend:
             flags |= KEYEVENTF_EXTENDEDKEY
         return [_key_input(vk=vk, scan=scan, flags=flags)]
 
+    def _cursor_pos(self) -> tuple[float, float] | None:
+        fn = getattr(self._user32, "GetCursorPos", None)
+        if fn is None:
+            return None
+        pt = wintypes.POINT()
+        if fn(ctypes.byref(pt)):
+            return float(pt.x), float(pt.y)
+        return None
+
+    def _smooth_move_to(self, x: float, y: float, duration_s: float = 0.18, steps: int = 12) -> None:
+        cur = self._cursor_pos()
+        if cur is None:
+            self._dispatch(self._move_inputs(x, y))
+            return
+        x0, y0 = cur
+        dx, dy = x - x0, y - y0
+        if (dx * dx + dy * dy) <= 16.0:
+            self._dispatch(self._move_inputs(x, y))
+            return
+        gap = duration_s / steps
+        for i in range(1, steps + 1):
+            t = i / steps
+            # Ease-out cubic so motion starts brisk and lands smoothly on target.
+            e = 1.0 - (1.0 - t) ** 3
+            self._dispatch(self._move_inputs(x0 + dx * e, y0 + dy * e))
+            if i < steps:
+                time.sleep(gap)
+
     def post(self, e: OSEvent) -> None:
         if e.kind == "sleep":
             time.sleep(e.ms / 1000.0)
+            return
+        if e.kind == "mouse_move" and e.x is not None and e.y is not None:
+            self._smooth_move_to(e.x, e.y)
             return
         if e.kind in {"mouse_move", "mouse_drag", "mouse_down", "mouse_up", "scroll"}:
             inputs: list[INPUT] = []

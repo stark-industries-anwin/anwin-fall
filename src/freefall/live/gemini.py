@@ -151,7 +151,7 @@ class GeminiLiveBackend:
                 yield LiveEvent("activity", active=va.get("type") == "ACTIVITY_START")
             sc = msg.get("serverContent")
             if isinstance(sc, dict):
-                tx = sc.get("inputTranscription")
+                tx = sc.get("inputTranscription") or sc.get("input_transcription")
                 if isinstance(tx, dict) and tx.get("text"):
                     yield LiveEvent("transcript_in", text=tx["text"], final=bool(tx.get("finished")))
                 # Text riding on the interrupted message is the tail of the

@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import os
 import queue
+import re
 import secrets
 import shutil
 import socket
@@ -42,14 +43,17 @@ DEFAULT_BRAIN_URL = "ws://127.0.0.1:8765/v1/session"
 SYSTEM_DEFAULT_MIC = "System default"
 NOISE_WORDS = {"yeah", "okay", "then", "hmm", "what", "noise", "silence", "inaudible"}
 MIN_VOICE_CHARS = 3
-# Responsive defaults tuned for Windows laptop/headset microphones.
+# Tuned for noisy/virtual Windows microphones (e.g. AudioRelay) so VAD ends
+# utterances promptly instead of hanging for 45s on background noise.
 WIN_VAD_PARAMS = dict(
-    start_ms=120,
-    hangover_ms=1200,
-    margin_db=10.0,
-    min_db=-52.0,
-    noise_escape_ms=2000,
-    max_utterance_s=45.0,
+    start_ms=180,
+    hangover_ms=900,
+    margin_db=12.0,
+    min_db=-32.0,
+    noise_escape_ms=1000,
+    noise_escape_db=8.0,
+    noise_steady_db=10.0,
+    max_utterance_s=12.0,
 )
 
 PROVIDER_PRESETS = [
@@ -72,6 +76,13 @@ STT_PRESETS = [
     "whisper:small",
     "openai:gpt-4o-mini-transcribe",
     "groq:whisper-large-v3-turbo",
+]
+
+LIVE_PROVIDER_PRESETS = [
+    "gemini-live:gemini-live-1",
+    "gemini-live:gemini-4-live",
+    "gemini-duplex:gemini-live-duplex-1",
+    "fake:fixture",
 ]
 
 PROVIDER_KEY_ENV = {
@@ -161,6 +172,19 @@ def list_running_apps() -> list[str]:
 
     user32.EnumWindows(EnumWindowsProc(callback), 0)
     return sorted(names, key=str.lower)
+
+
+def find_free_loopback_port(preferred: int = 8765, max_tries: int = 50) -> int:
+    """Return preferred loopback port if free, otherwise the next available port."""
+    for port in range(preferred, preferred + max_tries):
+        if not is_port_open("127.0.0.1", port, timeout=0.1):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                try:
+                    s.bind(("127.0.0.1", port))
+                    return port
+                except OSError:
+                    continue
+    return preferred
 
 
 def is_port_open(host: str, port: int, timeout: float = 0.25) -> bool:
@@ -284,7 +308,7 @@ class ScreenOverlay:
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.configure(bg=self.TRANSPARENT_COLOR)
-        self.enabled = True
+        self.enabled = False
         self._visible = False
 
         sw = self.win.winfo_screenwidth()
@@ -648,7 +672,19 @@ class FloatingHUD:
             command=app._show_main_window,
             **btn_style,
         )
-        self.gui_btn.pack(side="left")
+        self.gui_btn.pack(side="left", padx=(0, 5))
+
+        self.cap_btn = tk.Button(
+            inner,
+            text="Text",
+            bg="#252a37",
+            fg=TEXT,
+            activebackground="#32394a",
+            activeforeground=TEXT,
+            command=app._toggle_captions,
+            **btn_style,
+        )
+        self.cap_btn.pack(side="left")
 
         for widget in (inner, self.dot, self.state_label):
             widget.bind("<ButtonPress-1>", self._start_drag)
@@ -710,6 +746,150 @@ class FloatingHUD:
             pass
 
 
+class CaptionBar:
+    """Floating transparent subtitle captions — only crisp outlined letters show on screen."""
+
+    TRANSPARENT_COLOR = "#010203"
+    SHADOW_COLOR = "#050608"
+
+    def __init__(self, app: FreefallWindowsGUI) -> None:
+        self.app = app
+        self.win = tk.Toplevel(app.root)
+        self.win.title("Freefall Live Captions")
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg=self.TRANSPARENT_COLOR)
+
+        self._width = 760
+        self._height = 96
+        sw = self.win.winfo_screenwidth()
+        sh = self.win.winfo_screenheight()
+        x = max(20, (sw - self._width) // 2)
+        y = max(40, sh - 150)
+        self.win.geometry(f"{self._width}x{self._height}+{x}+{y}")
+
+        self._drag_x = 0
+        self._drag_y = 0
+
+        self.canvas = tk.Canvas(
+            self.win,
+            width=self._width,
+            height=self._height,
+            bg=self.TRANSPARENT_COLOR,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.canvas.pack(fill="both", expand=True)
+
+        # Crisp drop-shadowed floating text (no box, no border — only letters show).
+        self._you_text = "Waiting for speech..."
+        self._gem_text = ""
+        self._you_color = "#9ecbff"
+        self._gem_color = "#86efac"
+        self._redraw()
+
+        # Tiny floating close button (✕) in top-right corner.
+        self.close_btn = tk.Button(
+            self.win,
+            text="✕",
+            bg="#1c1f28",
+            fg="#c9d1d9",
+            activebackground="#442228",
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            font=("Segoe UI", 8, "bold"),
+            cursor="hand2",
+            padx=5,
+            pady=1,
+            takefocus=0,
+            command=app._hide_captions,
+        )
+        self.close_btn.place(x=self._width - 24, y=2)
+
+        if sys.platform == "win32":
+            try:
+                self.win.wm_attributes("-transparentcolor", self.TRANSPARENT_COLOR)
+                self.win.update_idletasks()
+                hwnd = ctypes.windll.user32.GetParent(self.win.winfo_id()) or self.win.winfo_id()
+                GWL_EXSTYLE = -20
+                WS_EX_LAYERED = 0x00080000
+                WS_EX_NOACTIVATE = 0x08000000
+                WS_EX_TOOLWINDOW = 0x00000080
+                style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                ctypes.windll.user32.SetWindowLongW(
+                    hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+                )
+            except Exception:
+                pass
+
+        self.canvas.bind("<ButtonPress-1>", self._start_drag)
+        self.canvas.bind("<B1-Motion>", self._do_drag)
+
+    def _draw_outlined(self, x: int, y: int, text: str, fill: str, font: tuple, max_w: int) -> None:
+        if not text:
+            return
+        # Soft 1px dark outline in 4 directions so letters stay legible over bright or dark apps.
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)):
+            self.canvas.create_text(
+                x + dx,
+                y + dy,
+                text=text,
+                fill=self.SHADOW_COLOR,
+                font=font,
+                anchor="nw",
+                width=max_w,
+            )
+        self.canvas.create_text(x, y, text=text, fill=fill, font=font, anchor="nw", width=max_w)
+
+    def _redraw(self) -> None:
+        self.canvas.delete("all")
+        max_w = self._width - 108
+        if self._you_text:
+            self._draw_outlined(6, 10, "You:", "#79c0ff", ("Segoe UI", 11, "bold"), 60)
+            self._draw_outlined(72, 10, self._you_text, self._you_color, ("Segoe UI", 11, "bold"), max_w)
+        if self._gem_text:
+            self._draw_outlined(6, 48, "Gemini:", "#4ade80", ("Segoe UI", 11, "bold"), 68)
+            self._draw_outlined(72, 48, self._gem_text, self._gem_color, ("Segoe UI", 11, "bold"), max_w)
+
+    def _start_drag(self, event: tk.Event) -> None:
+        self._drag_x = event.x_root - self.win.winfo_x()
+        self._drag_y = event.y_root - self.win.winfo_y()
+
+    def _do_drag(self, event: tk.Event) -> None:
+        x = event.x_root - self._drag_x
+        y = event.y_root - self._drag_y
+        self.win.geometry(f"+{x}+{y}")
+
+    def set_text(self, role: str, text: str, final: bool = False) -> None:
+        clean = " ".join((text or "").split())
+        if not clean:
+            return
+        if len(clean) > 190:
+            clean = "…" + clean[-189:]
+        if role == "user":
+            self._you_text = clean if final else (clean + " ▌")
+            self._you_color = "#ffffff" if final else "#bae6fd"
+        else:
+            self._gem_text = clean if final else (clean + " ▌")
+            self._gem_color = "#bbf7d0" if final else "#dcfce7"
+        self._redraw()
+
+    def show(self) -> None:
+        self.win.deiconify()
+        self.win.lift()
+        self.win.attributes("-topmost", True)
+
+    def hide(self) -> None:
+        self.win.withdraw()
+
+    def destroy(self) -> None:
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
+
+
 class FreefallWindowsGUI:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -742,14 +922,29 @@ class FreefallWindowsGUI:
         self._stt_spec = None
         self._last_meter_push = 0.0
 
-        self.url_var = tk.StringVar(value=saved["url"])
+        initial_url = saved["url"]
+        try:
+            parsed_url = urlparse(initial_url)
+            init_host = parsed_url.hostname or "127.0.0.1"
+            init_port = parsed_url.port or 8765
+            if init_host in {"127.0.0.1", "localhost", "::1"} and is_port_open(init_host, init_port, timeout=0.1):
+                free_port = find_free_loopback_port(init_port)
+                initial_url = f"ws://127.0.0.1:{free_port}/v1/session"
+        except Exception:
+            pass
+        self.url_var = tk.StringVar(value=initial_url)
         self.provider_var = tk.StringVar(value=saved["provider"])
         self.thinking_var = tk.StringVar(value=saved["thinking"])
         self.remember_key_var = tk.BooleanVar(value=saved["remember_api_key"])
         loaded_key = self.settings_store.load_api_key() if saved["remember_api_key"] else ""
         self.api_key_var = tk.StringVar(value=loaded_key)
         self.stt_var = tk.StringVar(value=saved["stt"])
+        self.live_provider_var = tk.StringVar(value=saved.get("live_provider") or LIVE_PROVIDER_PRESETS[0])
+        self.live_speak_var = tk.BooleanVar(value=bool(saved.get("live_speak", True)))
         self.voice_mode_var = tk.StringVar(value=saved["voice_mode"])
+        self.live_client = None
+        from .windows_memory import LearnedMemory
+        self.memory = LearnedMemory()
         self.toggle_hotkey_var = tk.StringVar(value=saved["toggle_hotkey"])
         self.mic_device_var = tk.StringVar(value=saved["mic_device"] or SYSTEM_DEFAULT_MIC)
         self.mode_var = tk.StringVar(value=saved["mode"])
@@ -768,6 +963,7 @@ class FreefallWindowsGUI:
         self._audit_attempt: int = 0
         self._user_stopped: bool = False
         self.hud_visible = True
+        self.captions_visible = True
         self._hotkey_stop = threading.Event()
         self._hotkey_state = ToggleHotkeyState(active=False, debounce_s=0.25)
         self._rt_cfg: dict[str, str] = {}
@@ -781,6 +977,7 @@ class FreefallWindowsGUI:
         self.overlay = ScreenOverlay(self.root)
         self.overlay.set_enabled(self.overlay_var.get())
         self.hud = FloatingHUD(self)
+        self.captions = CaptionBar(self)
         self._refresh_apps()
         self._refresh_mics()
         self._update_client_status()
@@ -810,7 +1007,7 @@ class FreefallWindowsGUI:
         threading.Thread(target=self._hotkey_loop, daemon=True).start()
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.root.after(50, self._drain_queues)
+        self.root.after(20, self._drain_queues)
 
     def _setup_styles(self) -> None:
         style = ttk.Style(self.root)
@@ -873,6 +1070,11 @@ class FreefallWindowsGUI:
             header, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False
         )
         self.hud_btn.pack(side="right", padx=(0, 8))
+
+        self.cap_header_btn = ttk.Button(
+            header, text="Hide Text", style="Ghost.TButton", command=self._toggle_captions, takefocus=False
+        )
+        self.cap_header_btn.pack(side="right", padx=(0, 8))
 
         self.listen_btn = ttk.Button(
             header, text="Voice: OFF", style="Ghost.TButton", command=self._toggle_listen, takefocus=False
@@ -949,7 +1151,7 @@ class FreefallWindowsGUI:
         self.voice_mode_combo = ttk.Combobox(
             cfg_card,
             textvariable=self.voice_mode_var,
-            values=["toggle-listen", "push-to-talk", "auto-listen"],
+            values=["gemini-live", "toggle-listen", "push-to-talk", "auto-listen"],
             state="readonly",
         )
         self.voice_mode_combo.grid(row=3, column=1, sticky="ew", padx=(0, 12), pady=4)
@@ -990,6 +1192,27 @@ class FreefallWindowsGUI:
         )
         self.mic_meter.pack(side="left", fill="x", expand=True)
         self._mic_meter_bar = self.mic_meter.create_rectangle(0, 0, 0, 10, fill=OK, outline="")
+
+        ttk.Label(cfg_card, text="Live Model:", style="Card.TLabel").grid(
+            row=5, column=0, sticky="w", padx=(0, 8), pady=4
+        )
+        self.live_provider_combo = ttk.Combobox(
+            cfg_card,
+            textvariable=self.live_provider_var,
+            values=LIVE_PROVIDER_PRESETS,
+        )
+        self.live_provider_combo.grid(row=5, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=4)
+        ttk.Checkbutton(
+            cfg_card,
+            text="Speak Gemini Live replies",
+            variable=self.live_speak_var,
+        ).grid(row=5, column=3, sticky="w", pady=4)
+        mem_box = ttk.Frame(cfg_card, style="Card.TFrame")
+        mem_box.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        self.mem_label = ttk.Label(mem_box, text=f"Saved memories & shortcuts: {self.memory.count()}", style="Muted.TLabel")
+        self.mem_label.pack(side="left", padx=(0, 8))
+        ttk.Button(mem_box, text="View / Add", style="Ghost.TButton", command=self._open_memory_dialog).pack(side="left", padx=(0, 6))
+        ttk.Button(mem_box, text="Clear All", style="Ghost.TButton", command=self._clear_memory).pack(side="left")
 
         # Session controls card
         ctrl_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
@@ -1130,6 +1353,18 @@ class FreefallWindowsGUI:
     def _emit(self, text: str, tag: str = "") -> None:
         self.log_queue.put((text, tag))
 
+    def _scrub_log(self, text: str) -> str:
+        out = text
+        try:
+            key = self.api_key_var.get().strip()
+            if key and len(key) >= 8:
+                out = out.replace(key, "[REDACTED]")
+        except Exception:
+            pass
+        out = re.sub(r"AIza[0-9A-Za-z_\-]{12,}", "[REDACTED]", out)
+        out = re.sub(r"\bsk-[0-9A-Za-z_\-]{12,}", "[REDACTED]", out)
+        return out
+
     def _drain_queues(self) -> None:
         # Drain thread-safe UI callbacks first.
         while True:
@@ -1151,7 +1386,18 @@ class FreefallWindowsGUI:
             self.log.insert("end", text + "\n", tag or "")
             self.log.see("end")
             self.log.configure(state="disabled")
-        self.root.after(50, self._drain_queues)
+            if text.startswith("learned:") or text.startswith("say: memory:") or text.startswith("memory:"):
+                self._update_memory_label()
+            try:
+                log_path = Path.home() / ".freefall" / "gui.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                ts = time.strftime("%Y-%m-%d %H:%M:%S")
+                safe_line = self._scrub_log(str(text))
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(f"[{ts}] [{tag or 'out'}] {safe_line}\n")
+            except OSError:
+                pass
+        self.root.after(20, self._drain_queues)
 
     def _sync_rt_cfg(self) -> None:
         """Capture Tk variable values into a plain dict safe for worker threads."""
@@ -1159,7 +1405,8 @@ class FreefallWindowsGUI:
             "provider": self.provider_var.get().strip(),
             "api_key": self.api_key_var.get().strip(),
             "stt": self.stt_var.get().strip(),
-            "voice_mode": self.voice_mode_var.get().strip() or "toggle-listen",
+            "live_provider": self.live_provider_var.get().strip() or LIVE_PROVIDER_PRESETS[0],
+            "voice_mode": self.voice_mode_var.get().strip() or "gemini-live",
             "toggle_hotkey": self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY,
             "mic_device": self.mic_device_var.get().strip() or SYSTEM_DEFAULT_MIC,
         }
@@ -1179,7 +1426,9 @@ class FreefallWindowsGUI:
             "provider": self.provider_var.get().strip() or PROVIDER_PRESETS[0],
             "thinking": self.thinking_var.get().strip().lower() or "low",
             "stt": self.stt_var.get().strip() or STT_PRESETS[0],
-            "voice_mode": self.voice_mode_var.get().strip() or "toggle-listen",
+            "live_provider": self.live_provider_var.get().strip() or LIVE_PROVIDER_PRESETS[0],
+            "live_speak": bool(self.live_speak_var.get()),
+            "voice_mode": self.voice_mode_var.get().strip() or "gemini-live",
             "toggle_hotkey": self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY,
             "mic_device": mic,
             "mode": self.mode_var.get().strip() or "dry-run",
@@ -1237,6 +1486,8 @@ class FreefallWindowsGUI:
             self.thinking_var,
             self.api_key_var,
             self.stt_var,
+            self.live_provider_var,
+            self.live_speak_var,
             self.voice_mode_var,
             self.toggle_hotkey_var,
             self.mic_device_var,
@@ -1302,6 +1553,68 @@ class FreefallWindowsGUI:
         color = DANGER if db > -6.0 else (WARN if db > -20.0 else OK)
         meter.coords(self._mic_meter_bar, 0, 0, fill_w, 10)
         meter.itemconfig(self._mic_meter_bar, fill=color)
+
+    def _open_memory_dialog(self) -> None:
+        win = tk.Toplevel(self.root)
+        win.title("Freefall Persistent Memory")
+        win.geometry("540x360")
+        win.configure(bg=BG)
+        win.transient(self.root)
+
+        pad = {"padx": 12, "pady": 8}
+        ttk.Label(
+            win,
+            text="Instructions & preferences Freefall ALWAYS remembers across restarts:",
+            style="Card.TLabel",
+        ).pack(anchor="w", padx=12, pady=(10, 4))
+
+        lst = tk.Listbox(win, bg="#0f1116", fg=TEXT, selectbackground=ACCENT, relief="flat", font=("Segoe UI", 9))
+        lst.pack(fill="both", expand=True, padx=12, pady=4)
+
+        def reload_list() -> None:
+            lst.delete(0, "end")
+            for n in self.memory.list_notes():
+                lst.insert("end", n)
+            self._update_memory_label()
+
+        add_row = ttk.Frame(win, style="Card.TFrame", padding=6)
+        add_row.pack(fill="x", **pad)
+        entry_var = tk.StringVar()
+        ent = ttk.Entry(add_row, textvariable=entry_var)
+        ent.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        def do_add() -> None:
+            ok, msg = self.memory.add_note(entry_var.get())
+            if ok:
+                entry_var.set("")
+                reload_list()
+                self._emit(f"memory: {msg}", "info")
+            else:
+                messagebox.showwarning("Memory", msg, parent=win)
+
+        def do_remove() -> None:
+            sel = lst.curselection()
+            if not sel:
+                return
+            item = lst.get(sel[0])
+            self.memory.remove_note(item)
+            reload_list()
+
+        ent.bind("<Return>", lambda _e: do_add())
+        ttk.Button(add_row, text="Add", style="Primary.TButton", command=do_add).pack(side="left", padx=(0, 6))
+        ttk.Button(add_row, text="Delete Selected", style="Ghost.TButton", command=do_remove).pack(side="left")
+        reload_list()
+
+    def _clear_memory(self) -> None:
+        if messagebox.askyesno("Clear Learned Memory", "Delete all saved instructions and learned shortcuts?", parent=self.root):
+            self.memory.clear()
+            self._update_memory_label()
+            self._emit("Cleared learned task memory.", "info")
+
+    def _update_memory_label(self) -> None:
+        lbl = getattr(self, "mem_label", None)
+        if lbl:
+            lbl.configure(text=f"Saved memories & shortcuts: {self.memory.count()}")
 
     def _clear_log(self) -> None:
         self.log.configure(state="normal")
@@ -1437,6 +1750,41 @@ class FreefallWindowsGUI:
             self.hud.show()
             self.hud_visible = True
             self.hud_btn.configure(text="Hide HUD")
+
+    def _toggle_captions(self) -> None:
+        if self.captions_visible:
+            self._hide_captions()
+        else:
+            self._show_captions()
+
+    def _show_captions(self) -> None:
+        cap = getattr(self, "captions", None)
+        if cap:
+            cap.show()
+        self.captions_visible = True
+        btn = getattr(self, "cap_header_btn", None)
+        if btn:
+            btn.configure(text="Hide Text")
+        hud = getattr(self, "hud", None)
+        if hud and hasattr(hud, "cap_btn"):
+            hud.cap_btn.configure(text="Text", fg=TEXT)
+
+    def _hide_captions(self) -> None:
+        cap = getattr(self, "captions", None)
+        if cap:
+            cap.hide()
+        self.captions_visible = False
+        btn = getattr(self, "cap_header_btn", None)
+        if btn:
+            btn.configure(text="Show Text")
+        hud = getattr(self, "hud", None)
+        if hud and hasattr(hud, "cap_btn"):
+            hud.cap_btn.configure(text="Text", fg=MUTED)
+
+    def _update_caption(self, role: str, text: str, final: bool = False) -> None:
+        cap = getattr(self, "captions", None)
+        if cap:
+            cap.set_text(role, text, final)
 
     def _show_main_window(self) -> None:
         self.root.deiconify()
@@ -1981,6 +2329,9 @@ class FreefallWindowsGUI:
         vmode = rt["voice_mode"]
         hotkey = rt["toggle_hotkey"]
         stt_spec = rt["stt"] or STT_PRESETS[0]
+        if vmode == "gemini-live":
+            self._start_gemini_live(hotkey)
+            return
         if vmode == "toggle-listen":
             self._play_chime(wake=True)
             self.listen_btn.configure(text=f"Mic ON ({hotkey})")
@@ -2008,15 +2359,113 @@ class FreefallWindowsGUI:
             self.listen_thread = threading.Thread(target=self._listen_loop, daemon=True)
         self.listen_thread.start()
 
+    def _start_gemini_live(self, hotkey: str) -> None:
+        from .windows_live import LiveClientConfig, WindowsLiveClient
+
+        mode = self.mode_var.get()
+        live_spec = self.live_provider_var.get().strip() or LIVE_PROVIDER_PRESETS[0]
+        is_fake_live = live_spec.startswith("fake:")
+        if mode == "drive" and not is_fake_live and not self.drive_consent_given:
+            ok = messagebox.askyesno(
+                "Enable Drive Mode for Gemini Live?",
+                "Gemini Live will hear your mic, see your screen (<=1 fps), and execute real mouse/keyboard "
+                "actions.\n\nPress Esc twice at any time to stop immediately.\n\nAllow Drive mode?",
+                icon="warning",
+                parent=self.root,
+            )
+            if not ok:
+                self.listening = False
+                self._hotkey_state.force(False, time.monotonic())
+                return
+            self.drive_consent_given = True
+
+        if not is_fake_live and not self.api_key_var.get().strip() and not os.environ.get("GEMINI_API_KEY", "").strip():
+            self.listening = False
+            self._hotkey_state.force(False, time.monotonic())
+            messagebox.showwarning(
+                "Gemini API Key Needed",
+                "Enter your Google AI Studio (Gemini) API key to use Gemini Live mode.",
+                parent=self.root,
+            )
+            return
+
+        host, port = self._parse_url()
+        if not is_port_open(host, port):
+            if not self._start_brain(require_key=not is_fake_live):
+                self.listening = False
+                self._hotkey_state.force(False, time.monotonic())
+                return
+
+        selected_mic = self.mic_device_var.get().strip() or SYSTEM_DEFAULT_MIC
+        mic_idx = resolve_input_device(selected_mic, list_input_devices())
+        brain_url = self.url_var.get().strip() or DEFAULT_BRAIN_URL
+        speak = bool(self.live_speak_var.get())
+        auto_approve = bool(self.auto_approve_var.get())
+
+        self._play_chime(wake=True)
+        self.listen_btn.configure(text=f"Live ON ({hotkey})")
+        self._set_status("Connecting Live...", WARN)
+        self._emit(
+            f"Starting Gemini Live ({live_spec}, mode={mode}, speak={'ON' if speak else 'OFF'}) — "
+            f"server-side VAD + barge-in. Press {hotkey} or Esc twice to stop.",
+            "ok",
+        )
+
+        def launch_after_brain() -> None:
+            for _ in range(40):
+                if not self.listening or self.listen_stop.is_set():
+                    return
+                if is_port_open(host, port):
+                    break
+                time.sleep(0.2)
+            if not is_port_open(host, port):
+                self._emit("Brain did not become ready in time for Gemini Live.", "err")
+                self._post_ui(self._stop_listening)
+                return
+            cfg = LiveClientConfig(
+                brain_url=brain_url,
+                owner_token=self.owner_token,
+                live_provider=live_spec,
+                mode=mode,
+                speak=speak,
+                auto_approve=auto_approve,
+                mic_device=mic_idx,
+                send_audio=True,
+                send_screen=True,
+            )
+            client = WindowsLiveClient(
+                cfg,
+                on_log=lambda msg, tag="": self._emit(msg, tag),
+                on_state=lambda txt, col: self._post_ui(lambda t=txt, c=col: self._set_status(t, c)),
+                on_meter=lambda db: self._post_ui(lambda level=db: self._set_mic_meter(level)),
+                on_closed=lambda: self._post_ui(self._on_live_closed),
+                on_caption=lambda role, text, final: self._post_ui(
+                    lambda r=role, tx=text, f=final: self._update_caption(r, tx, f)
+                ),
+            )
+            self.live_client = client
+            client.start()
+
+        threading.Thread(target=launch_after_brain, daemon=True).start()
+
+    def _on_live_closed(self) -> None:
+        self.live_client = None
+        if self.listening and (self._get_rt_cfg().get("voice_mode") == "gemini-live"):
+            self._stop_listening()
+
     def _stop_listening(self) -> None:
         was_listening = self.listening
         self.listening = False
         self.listen_stop.set()
         self._hotkey_state.force(False, time.monotonic())
+        lc = getattr(self, "live_client", None)
+        if lc is not None:
+            self.live_client = None
+            lc.stop()
         rt = self._get_rt_cfg()
         vmode = rt["voice_mode"]
         hotkey = rt["toggle_hotkey"]
-        if was_listening and vmode == "toggle-listen":
+        if was_listening and vmode in ("toggle-listen", "gemini-live"):
             self._play_chime(wake=False)
             self._emit(f"Mic OFF. Press {hotkey} to wake up again.", "info")
         else:
@@ -2039,8 +2488,8 @@ class FreefallWindowsGUI:
     def _hotkey_loop(self) -> None:
         """Global edge-triggered toggle shortcut watcher (press once to wake, again to turn off)."""
         while not self._hotkey_stop.is_set():
-            vmode = self._get_rt_cfg().get("voice_mode") or "toggle-listen"
-            if vmode == "toggle-listen":
+            vmode = self._get_rt_cfg().get("voice_mode") or "gemini-live"
+            if vmode in ("toggle-listen", "gemini-live"):
                 action = self._hotkey_state.poll(self._toggle_hotkey_down(), time.monotonic())
                 if action == "wake":
                     self._post_ui(self._wake_from_hotkey)
@@ -2280,6 +2729,9 @@ class FreefallWindowsGUI:
         hud = getattr(self, "hud", None)
         if hud:
             hud.destroy()
+        cap = getattr(self, "captions", None)
+        if cap:
+            cap.destroy()
         overlay = getattr(self, "overlay", None)
         if overlay:
             overlay.destroy()

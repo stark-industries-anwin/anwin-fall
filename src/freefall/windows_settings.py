@@ -27,7 +27,7 @@ _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 
 VALID_MODES = {"dry-run", "guide", "background", "drive"}
 VALID_SCOPES = {"fullscreen", "private"}
-VALID_VOICE_MODES = {"toggle-listen", "push-to-talk", "auto-listen"}
+VALID_VOICE_MODES = {"gemini-live", "toggle-listen", "push-to-talk", "auto-listen"}
 VALID_THINKING = {"default", "low", "medium", "high"}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -37,7 +37,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "provider": "gemini:gemini-3.8-flash",
     "thinking": "low",
     "stt": "gemini:gemini-3.5-flash-lite",
-    "voice_mode": "toggle-listen",
+    "live_provider": "gemini-live:gemini-live-1",
+    "live_speak": True,
+    "voice_mode": "gemini-live",
     "toggle_hotkey": DEFAULT_TOGGLE_HOTKEY,
     "mode": "dry-run",
     "scope": "fullscreen",
@@ -49,7 +51,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "allow_system_tools": False,
     "audit_resume": False,
     "max_audit_passes": "2",
-    "overlay": True,
+    "overlay": False,
     "mic_device": "",
     "remember_api_key": True,
 }
@@ -107,7 +109,7 @@ def sanitize_settings(raw: Any) -> dict[str, Any]:
     if _is_loopback_ws_url(raw.get("url")):
         out["url"] = raw["url"].strip()
 
-    for key in ("provider", "stt", "app", "mic_device"):
+    for key in ("provider", "stt", "live_provider", "app", "mic_device"):
         val = raw.get(key)
         if isinstance(val, str):
             out[key] = val.strip()[:256]
@@ -116,6 +118,10 @@ def sanitize_settings(raw: Any) -> dict[str, Any]:
         out["provider"] = DEFAULT_SETTINGS["provider"]
     if not out["stt"]:
         out["stt"] = DEFAULT_SETTINGS["stt"]
+    if not out["live_provider"]:
+        out["live_provider"] = DEFAULT_SETTINGS["live_provider"]
+    if isinstance(raw.get("live_speak"), bool):
+        out["live_speak"] = raw["live_speak"]
 
     thinking = str(raw.get("thinking", "")).strip().lower()
     if thinking in VALID_THINKING:
