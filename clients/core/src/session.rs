@@ -90,6 +90,10 @@ fn another_freefall(error: String) -> String {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// Asks the user to approve or deny a confirmation request.
+/// Arguments: `(sanitized_summary, force_always_ask)`.
+pub type ConfirmPrompt = Box<dyn FnMut(&str, bool) -> bool>;
+
 /// A key name as the planner reads it: Return or Space, under any alias.
 fn submit_key(key: &str) -> Option<&'static str> {
     match key {
@@ -192,6 +196,10 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// Interactive confirmation callback (e.g., native Win32 Yes/No dialog).
+    /// Always called for `ConfirmPolicy::Ask` and for `force=true` requests
+    /// even when `--auto-approve` is enabled.
+    confirm_prompt: Option<ConfirmPrompt>,
     /// The last pixel click this client posted, with the frame it was in:
     /// a password field under it has focus for the `type` after it.
     clicked: Option<((i64, i64), Mapping)>,
@@ -229,6 +237,7 @@ impl<T: Transport> Client<T> {
             finished: Vec::new(),
             stopped: false,
             monitor: None,
+            confirm_prompt: None,
             clicked: None,
             secure_focus: false,
             log: Vec::new(),
@@ -379,10 +388,19 @@ impl<T: Transport> Client<T> {
                     plan.region[2].round().max(1.0) as u32,
                     plan.region[3].round().max(1.0) as u32,
                 ];
-                if let Ok(tree) = self.b.ax.tree(target, plan.region, probe_size) {
-                    plan.hide
-                        .extend(privacy::secure_field_rects(&tree, target, plan.region, probe_size));
-                    prefetched_tree = Some((probe_size, tree));
+                match self.b.ax.tree(target, plan.region, probe_size) {
+                    Ok(tree) => {
+                        plan.hide
+                            .extend(privacy::secure_field_rects(&tree, target, plan.region, probe_size));
+                        prefetched_tree = Some((probe_size, tree));
+                    }
+                    Err(e) => {
+                        // Fail closed: never transmit an unredacted frame when
+                        // password-field bounds cannot be verified.
+                        self.log
+                            .push(format!("no frame: password-field check failed ({e})"));
+                        return Ok(false);
+                    }
                 }
             }
             plan.hide_password_managers = true;
@@ -536,10 +554,32 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
-                // The summary is the line asked about: a typed value prints as its length.
-                self.log
-                    .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
+                // The summary is sanitized so typed values only appear as length.
+                let summary = without_typed_text(&r.summary);
+                let approved = if self.stopped {
+                    false
+                } else if r.force {
+                    // Critical confirmations (credentials, payments, signatures,
+                    // close/quit) must NEVER be silently auto-approved.
+                    self.confirm_prompt
+                        .as_mut()
+                        .is_some_and(|ask| ask(&summary, true))
+                } else {
+                    match self.cfg.confirm {
+                        ConfirmPolicy::Deny => false,
+                        ConfirmPolicy::Ask => self
+                            .confirm_prompt
+                            .as_mut()
+                            .is_some_and(|ask| ask(&summary, false)),
+                        ConfirmPolicy::Approve => true,
+                    }
+                };
+                self.log.push(format!(
+                    "confirm {:?}{}: {}",
+                    approved,
+                    if r.force { " [forced]" } else { "" },
+                    summary
+                ));
                 self.send(
                     ev::CONFIRM_REPLY,
                     &ConfirmReply {
@@ -720,14 +760,26 @@ impl<T: Transport> Client<T> {
     /// last element line focused one, it has keyboard focus, or the last
     /// click landed in one. Reads roles, frames and focus only (no value).
     /// Fails closed in Private mode: a read that fails or no frame to read
-    /// counts as a password field. In fullscreen Drive mode no target app is
-    /// bound, so normal typing is allowed instead of blocking every keystroke.
+    /// counts as a password field. In fullscreen Drive mode, asks the OS
+    /// accessibility backend whether the globally focused element is a password
+    /// field and fails closed if that probe returns an error.
     fn types_into_secure(&mut self) -> bool {
         if self.secure_focus {
             return true;
         }
         let Some(target) = self.binding() else {
-            return self.cfg.mode != Mode::Drive;
+            if self.cfg.mode != Mode::Drive {
+                return true;
+            }
+            return match self.b.ax.focused_is_secure() {
+                Ok(Some(is_secure)) => is_secure,
+                Ok(None) => false,
+                Err(e) => {
+                    self.log
+                        .push(format!("focus read failed, counted as a password field: {e}"));
+                    true
+                }
+            };
         };
         let (clicked, m) = match self.clicked {
             Some((p, m)) => (Some(p), m),
@@ -775,6 +827,12 @@ impl<T: Transport> Client<T> {
     /// every command.
     pub fn set_user_monitor(&mut self, monitor: UserMonitor) {
         self.monitor = Some(monitor);
+    }
+
+    /// Optional interactive confirmation handler for `ConfirmPolicy::Ask` and
+    /// `force=true` critical confirmation requests.
+    pub fn set_confirm_prompt(&mut self, prompt: ConfirmPrompt) {
+        self.confirm_prompt = Some(prompt);
     }
 
     /// Feed everything the user did since the last poll to the session.
@@ -998,5 +1056,117 @@ mod tests {
         assert_eq!(refusal_hint(&[]), None, "nothing to post");
         let mixed = [planned("click 1 1"), planned("press a")].concat();
         assert_eq!(refusal_hint(&mixed), None, "both families: no guess");
+    }
+
+    #[test]
+    fn forced_confirm_is_never_auto_approved_and_ask_uses_prompt() {
+        use crate::fakes;
+        use crate::transport::{Incoming, mem_pair};
+        use std::sync::{Arc, Mutex};
+
+        let (transport, mut brain) = mem_pair();
+        let mut cfg = ClientConfig::new("freefall-windows/0.2");
+        cfg.confirm = ConfirmPolicy::Approve;
+        let mut c = Client::new(cfg, transport, fakes::backends(None).0);
+        let seen = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+        let seen_cb = seen.clone();
+        c.set_confirm_prompt(Box::new(move |summary, force| {
+            seen_cb.lock().unwrap().push((summary.to_string(), force));
+            false
+        }));
+        let req = BrainEvent::ConfirmRequest(ConfirmRequest {
+            confirm_id: "c1".into(),
+            cmd_id: Some("k1".into()),
+            summary: "type \"secret\"".into(),
+            countdown_s: 60.0,
+            force: true,
+        });
+        c.handle(&req).unwrap();
+        let Some(Incoming::Text(msg)) = brain.recv(Duration::from_secs(1)).unwrap() else {
+            panic!("missing confirm.reply");
+        };
+        let v: Value = serde_json::from_str(&msg).unwrap();
+        assert_eq!(v["data"]["approved"], false, "forced confirm must not auto-approve");
+        let calls = seen.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].1, "force flag passed to prompt");
+        assert!(!calls[0].0.contains("secret"), "typed value sanitized before prompt");
+
+        // Non-forced ConfirmPolicy::Ask denies when no prompt handler is attached.
+        let (t2, mut b2) = mem_pair();
+        let mut cfg2 = ClientConfig::new("freefall-windows/0.2");
+        cfg2.confirm = ConfirmPolicy::Ask;
+        let mut c2 = Client::new(cfg2, t2, fakes::backends(None).0);
+        c2.handle(&BrainEvent::ConfirmRequest(ConfirmRequest {
+            confirm_id: "c2".into(),
+            cmd_id: None,
+            summary: "click delete".into(),
+            countdown_s: 60.0,
+            force: false,
+        }))
+        .unwrap();
+        let Some(Incoming::Text(msg2)) = b2.recv(Duration::from_secs(1)).unwrap() else {
+            panic!("missing confirm.reply");
+        };
+        let v2: Value = serde_json::from_str(&msg2).unwrap();
+        assert_eq!(v2["data"]["approved"], false);
+    }
+
+    #[test]
+    fn types_into_secure_checks_global_focus_in_drive_mode_and_fails_closed() {
+        use crate::backend::{Accessibility, AxAction, Backends};
+        use crate::fakes;
+        use crate::transport::mem_pair;
+
+        struct ProbeAx(Result<Option<bool>, String>);
+        impl Accessibility for ProbeAx {
+            fn tree(
+                &mut self,
+                _: TargetBinding,
+                _: [f64; 4],
+                _: [u32; 2],
+            ) -> Result<Vec<privacy::AxNode>, String> {
+                Err("ax unavailable".into())
+            }
+            fn act(&mut self, _: TargetBinding, _: &AxElement, _: &AxAction) -> Result<&'static str, String> {
+                Err("unused".into())
+            }
+            fn focused_is_secure(&mut self) -> Result<Option<bool>, String> {
+                self.0.clone()
+            }
+        }
+
+        let make = |res: Result<Option<bool>, String>| {
+            let (t, _) = mem_pair();
+            let mut b: Backends = fakes::backends(None).0;
+            b.ax = Box::new(ProbeAx(res));
+            let mut cfg = ClientConfig::new("freefall-windows/0.2");
+            cfg.mode = Mode::Drive;
+            Client::new(cfg, t, b)
+        };
+
+        assert!(make(Ok(Some(true))).types_into_secure());
+        assert!(!make(Ok(Some(false))).types_into_secure());
+        assert!(!make(Ok(None)).types_into_secure());
+        assert!(make(Err("boom".into())).types_into_secure(), "error fails closed");
+
+        // Private mode capture_once fails closed when ax.tree errors.
+        let (t, mut brain) = mem_pair();
+        let target = TargetBinding {
+            pid: 4242,
+            start_time: 1,
+        };
+        let mut b: Backends = fakes::backends(Some(target)).0;
+        b.ax = Box::new(ProbeAx(Ok(Some(false))));
+        let mut cfg = ClientConfig::new("freefall-windows/0.2");
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: target,
+            name: "notepad".into(),
+        };
+        cfg.hide_password_managers = true;
+        let mut c = Client::new(cfg, t, b);
+        assert!(!c.capture_once().unwrap(), "must refuse unredacted frame on AX failure");
+        assert!(brain.recv(Duration::from_millis(50)).unwrap().is_none());
     }
 }

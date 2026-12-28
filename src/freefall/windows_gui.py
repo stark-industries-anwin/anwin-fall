@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, ttk
@@ -25,6 +26,15 @@ from urllib.parse import urlparse
 from .audio.utterance import clean_transcript, heard_speech, is_stop
 from .audio.vad import EnergyVAD
 from .config import Config
+from .windows_hotkey import (
+    DEFAULT_TOGGLE_HOTKEY,
+    TOGGLE_HOTKEYS,
+    TOGGLE_TK_BINDS,
+    ToggleHotkeyState,
+    hotkey_is_down,
+    safe_brain_env,
+    safe_client_env,
+)
 
 DEFAULT_BRAIN_URL = "ws://127.0.0.1:8765/v1/session"
 
@@ -43,10 +53,10 @@ PROVIDER_PRESETS = [
 THINKING_PRESETS = ["default", "low", "medium", "high"]
 
 STT_PRESETS = [
+    "gemini:gemini-3.5-flash-lite",
     "parakeet:v3",
     "whisper:small",
     "openai:gpt-4o-mini-transcribe",
-    "gemini:gemini-3.5-flash-lite",
     "groq:whisper-large-v3-turbo",
 ]
 
@@ -234,9 +244,10 @@ class ScreenOverlay:
         if not self.enabled:
             self.hide()
             return
+        low = status_text.lower()
         active = any(
-            k in status_text.lower()
-            for k in ("recording", "hearing", "transcribing", "running", "auditing", "thinking", "working")
+            k in low
+            for k in ("listening", "recording", "hearing", "transcribing", "running", "auditing", "thinking", "working")
         )
         if not active:
             self.hide()
@@ -244,6 +255,8 @@ class ScreenOverlay:
         label = status_text.upper()
         if "RECORDING" in label or "HEARING" in label:
             label = "FREEFALL • RECORDING"
+        elif "LISTENING" in label:
+            label = "FREEFALL • LISTENING"
         elif "TRANSCRIBING" in label:
             label = "FREEFALL • TRANSCRIBING"
         elif "AUDITING" in label or "THINKING" in label:
@@ -630,34 +643,40 @@ class FreefallWindowsGUI:
         self.thinking_var = tk.StringVar(value="low")
         self.api_key_var = tk.StringVar(value="")
         self.stt_var = tk.StringVar(value=STT_PRESETS[0])
-        self.voice_mode_var = tk.StringVar(value="push-to-talk")
+        self.voice_mode_var = tk.StringVar(value="toggle-listen")
+        self.toggle_hotkey_var = tk.StringVar(value=DEFAULT_TOGGLE_HOTKEY)
         self.mode_var = tk.StringVar(value="dry-run")
         self.scope_var = tk.StringVar(value="fullscreen")
         self.app_var = tk.StringVar(value="notepad")
-        self.seconds_var = tk.StringVar(value="3600")
-        self.max_turns_var = tk.StringVar(value="9999")
+        self.seconds_var = tk.StringVar(value="300")
+        self.max_turns_var = tk.StringVar(value="30")
         self.hide_pw_var = tk.BooleanVar(value=True)
-        self.auto_approve_var = tk.BooleanVar(value=True)
-        self.audit_resume_var = tk.BooleanVar(value=True)
-        self.max_audit_passes_var = tk.StringVar(value="3")
+        self.auto_approve_var = tk.BooleanVar(value=False)
+        self.audit_resume_var = tk.BooleanVar(value=False)
+        self.max_audit_passes_var = tk.StringVar(value="2")
         self.overlay_var = tk.BooleanVar(value=True)
         self.fake_var = tk.BooleanVar(value=False)
         self._active_goal: str | None = None
         self._audit_attempt: int = 0
         self._user_stopped: bool = False
         self.hud_visible = True
+        self._hotkey_stop = threading.Event()
+        self._hotkey_state = ToggleHotkeyState(active=False, debounce_s=0.25)
 
         self._setup_styles()
         self._build_ui()
         enable_dark_titlebar(self.root)
-        # Prevent Ctrl+Space from activating any focused button (e.g. Voice toggle)
-        # and avoid adding a literal space into the prompt box while holding PTT.
-        self.root.bind_all("<Control-space>", lambda _e: "break")
+        # Prevent toggle/PTT shortcut from activating focused buttons or inserting a space.
+        self._bind_hotkey_suppressors()
         self.overlay = ScreenOverlay(self.root)
         self.hud = FloatingHUD(self)
         self._refresh_apps()
         self._update_client_status()
         self._sync_hud("Brain stopped", MUTED)
+
+        # Always watch the global toggle shortcut in toggle-listen mode so
+        # pressing Ctrl+Space wakes the mic immediately and pressing it again stops it.
+        threading.Thread(target=self._hotkey_loop, daemon=True).start()
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(100, self._drain_log_queue)
@@ -747,15 +766,27 @@ class FreefallWindowsGUI:
         self.voice_mode_combo = ttk.Combobox(
             cfg_card,
             textvariable=self.voice_mode_var,
-            values=["push-to-talk", "auto-listen"],
+            values=["toggle-listen", "push-to-talk", "auto-listen"],
             state="readonly",
         )
         self.voice_mode_combo.grid(row=3, column=1, sticky="ew", padx=(0, 12), pady=4)
+
+        ttk.Label(cfg_card, text="Toggle Hotkey:", style="Card.TLabel").grid(row=3, column=2, sticky="w", padx=(0, 8), pady=4)
+        hotkey_box = ttk.Frame(cfg_card, style="Card.TFrame")
+        hotkey_box.grid(row=3, column=3, sticky="ew", pady=4)
+        self.hotkey_combo = ttk.Combobox(
+            hotkey_box,
+            textvariable=self.toggle_hotkey_var,
+            values=list(TOGGLE_HOTKEYS.keys()),
+            state="readonly",
+            width=18,
+        )
+        self.hotkey_combo.pack(side="left", padx=(0, 8))
         ttk.Label(
-            cfg_card,
-            text="Mac-style: hold Ctrl+Space while speaking, release to send",
+            hotkey_box,
+            text="Press once to wake mic, again to turn off",
             style="Muted.TLabel",
-        ).grid(row=3, column=2, columnspan=2, sticky="w", pady=4)
+        ).pack(side="left")
 
         # Session controls card
         ctrl_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
@@ -789,13 +820,14 @@ class FreefallWindowsGUI:
         opt_row.pack(fill="x")
         ttk.Checkbutton(
             opt_row,
-            text="Black out password fields",
+            text="Hide password managers & fields",
             variable=self.hide_pw_var,
         ).pack(side="left", padx=(0, 14))
         ttk.Checkbutton(
             opt_row,
-            text="Auto-approve actions",
+            text="Auto-approve non-critical",
             variable=self.auto_approve_var,
+            command=self._on_auto_approve_toggle,
         ).pack(side="left", padx=(0, 12))
         ttk.Checkbutton(
             opt_row,
@@ -895,6 +927,47 @@ class FreefallWindowsGUI:
         if overlay:
             overlay.set_enabled(self.overlay_var.get())
 
+    def _bind_hotkey_suppressors(self) -> None:
+        for seq in TOGGLE_TK_BINDS.values():
+            try:
+                self.root.bind_all(seq, lambda _e: "break")
+            except Exception:
+                pass
+
+    def _on_auto_approve_toggle(self) -> None:
+        if not self.auto_approve_var.get():
+            return
+        ok = messagebox.askyesno(
+            "Enable Auto-Approve?",
+            "This automatically approves non-critical actions (like typing and file actions).\n\n"
+            "Critical actions (credentials, payments, signatures, closing apps) will STILL "
+            "prompt with a confirmation dialog.\n\n"
+            "Do you want to enable auto-approve for non-critical actions?",
+            icon="warning",
+            parent=self.root,
+        )
+        if not ok:
+            self.auto_approve_var.set(False)
+
+    def _play_chime(self, wake: bool) -> None:
+        if sys.platform != "win32":
+            return
+
+        def beep() -> None:
+            try:
+                import winsound
+
+                if wake:
+                    winsound.Beep(660, 70)
+                    winsound.Beep(880, 90)
+                else:
+                    winsound.Beep(660, 70)
+                    winsound.Beep(440, 90)
+            except Exception:
+                pass
+
+        threading.Thread(target=beep, daemon=True).start()
+
     def _open_speech_models(self) -> None:
         SpeechModelsDialog(self)
 
@@ -953,28 +1026,26 @@ class FreefallWindowsGUI:
 
         provider = self.provider_var.get().strip() or "fake:demo"
         vendor = provider.split(":", 1)[0].lower()
-        env = os.environ.copy()
         api_key = self.api_key_var.get().strip()
-        if api_key and vendor in PROVIDER_KEY_ENV:
-            env[PROVIDER_KEY_ENV[vendor]] = api_key
-
         self.owner_token = secrets.token_hex(32)
-        env["FREEFALL_OWNER_TOKEN"] = self.owner_token
-        env["FREEFALL_EXIT_WITH_APP"] = "1"
 
         max_turns = self.max_turns_var.get().strip()
         if not max_turns or max_turns == "0":
-            max_turns = "9999"
+            max_turns = "30"
         seconds = self.seconds_var.get().strip()
         if not seconds or seconds == "0":
-            seconds = "3600"
+            seconds = "300"
         thinking = self.thinking_var.get().strip().lower()
-        if thinking in {"minimal", "low", "medium", "high"}:
-            env["FREEFALL_GEMINI_THINKING"] = thinking
-        else:
-            env.pop("FREEFALL_GEMINI_THINKING", None)
-        env["FREEFALL_MAX_TURNS"] = max_turns
-        env["FREEFALL_MAX_SECONDS"] = seconds
+        env = safe_brain_env(
+            os.environ,
+            vendor=vendor,
+            api_key=api_key,
+            vendor_key_env=PROVIDER_KEY_ENV,
+            owner_token=self.owner_token,
+            max_turns=max_turns,
+            seconds=seconds,
+            thinking=thinking,
+        )
         cmd = [
             sys.executable,
             "-B",
@@ -1066,7 +1137,9 @@ class FreefallWindowsGUI:
         if not exe:
             messagebox.showerror(
                 "Client Missing",
-                "Could not find freefall-windows.exe.\nBuild it with: cargo build --release -p freefall-windows",
+                "Could not find freefall-windows.exe.\n"
+                "Build the hardened Windows 11 binary from source by running:\n"
+                "  powershell -ExecutionPolicy Bypass -File .\\install_and_build.ps1",
             )
             return
         text = override_text if override_text is not None else self.prompt_text.get("1.0", "end").strip()
@@ -1096,7 +1169,7 @@ class FreefallWindowsGUI:
 
         seconds = self.seconds_var.get().strip()
         if not seconds or seconds == "0":
-            seconds = "3600"
+            seconds = "300"
         brain_url = self.url_var.get().strip() or DEFAULT_BRAIN_URL
         args = [
             str(exe),
@@ -1116,13 +1189,12 @@ class FreefallWindowsGUI:
             args.append("--fake")
         if self.auto_approve_var.get():
             args.append("--auto-approve")
+        else:
+            args.append("--confirm-dialog")
         if not self.hide_pw_var.get():
             args.append("--show-password-managers")
 
-        env = os.environ.copy()
-        if self.owner_token:
-            env["FREEFALL_OWNER_TOKEN"] = self.owner_token
-            env["FREEFALL_OWNER_BRAIN"] = brain_url
+        env = safe_client_env(os.environ, self.owner_token, brain_url)
 
         # Clear the task text field right away once a command is sent (text or voice).
         self.prompt_text.delete("1.0", "end")
@@ -1303,12 +1375,23 @@ class FreefallWindowsGUI:
             return
         self.listening = True
         self.listen_stop.clear()
-        vmode = self.voice_mode_var.get().strip() or "push-to-talk"
-        if vmode == "push-to-talk":
+        self._hotkey_state.force(True, time.monotonic())
+        vmode = self.voice_mode_var.get().strip() or "toggle-listen"
+        hotkey = self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY
+        if vmode == "toggle-listen":
+            self._play_chime(wake=True)
+            self.listen_btn.configure(text=f"Mic ON ({hotkey})")
+            self._set_status("Listening...", OK)
+            self._emit(
+                f"Mic AWAKE (STT={self.stt_var.get().strip()}). Listening continuously — press {hotkey} again to turn off.",
+                "ok",
+            )
+            self.listen_thread = threading.Thread(target=self._listen_loop, daemon=True)
+        elif vmode == "push-to-talk":
             self.listen_btn.configure(text="PTT: Ctrl+Space")
             self._set_status("Ready (Ctrl+Space)", OK)
             self._emit(
-                f"Push-to-Talk ON (Mac-style, STT={self.stt_var.get().strip()}). Hold Ctrl+Space while speaking, release to send!",
+                f"Push-to-Talk ON (STT={self.stt_var.get().strip()}). Hold Ctrl+Space while speaking, release to send!",
                 "ok",
             )
             self.listen_thread = threading.Thread(target=self._ptt_loop, daemon=True)
@@ -1316,36 +1399,69 @@ class FreefallWindowsGUI:
             self.listen_btn.configure(text="Auto Listen: ON")
             self._set_status("Listening...", OK)
             self._emit(
-                f"Auto Listen ON (2.2s pause VAD, STT={self.stt_var.get().strip()}). Just speak!",
+                f"Auto Listen ON (1.8s pause VAD, STT={self.stt_var.get().strip()}). Just speak!",
                 "ok",
             )
             self.listen_thread = threading.Thread(target=self._listen_loop, daemon=True)
         self.listen_thread.start()
 
     def _stop_listening(self) -> None:
+        was_listening = self.listening
         self.listening = False
         self.listen_stop.set()
+        self._hotkey_state.force(False, time.monotonic())
+        vmode = self.voice_mode_var.get().strip() or "toggle-listen"
+        hotkey = self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY
+        if was_listening and vmode == "toggle-listen":
+            self._play_chime(wake=False)
+            self._emit(f"Mic OFF. Press {hotkey} to wake up again.", "info")
+        else:
+            self._emit("Voice OFF.", "info")
         self.listen_btn.configure(text="Voice: OFF")
-        self._emit("Voice OFF.", "info")
         if self.brain_proc and self.brain_proc.poll() is None:
             host, port = self._parse_url()
             self._set_status(f"Brain ready ({host}:{port})", OK)
         else:
             self._set_status("Brain stopped", MUTED)
 
+    def _toggle_hotkey_down(self) -> bool:
+        if sys.platform != "win32":
+            return False
+        user32 = ctypes.windll.user32
+        spec = self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY
+        return hotkey_is_down(spec, lambda vk: bool(user32.GetAsyncKeyState(vk) & 0x8000))
+
+    def _hotkey_loop(self) -> None:
+        """Global edge-triggered toggle shortcut watcher (press once to wake, again to turn off)."""
+        while not self._hotkey_stop.is_set():
+            vmode = self.voice_mode_var.get().strip() or "toggle-listen"
+            if vmode == "toggle-listen":
+                action = self._hotkey_state.poll(self._toggle_hotkey_down(), time.monotonic())
+                if action == "wake":
+                    self.root.after(0, self._wake_from_hotkey)
+                elif action == "sleep":
+                    self.root.after(0, self._sleep_from_hotkey)
+            self._hotkey_stop.wait(0.03)
+
+    def _wake_from_hotkey(self) -> None:
+        if not self.listening:
+            self._start_listening()
+
+    def _sleep_from_hotkey(self) -> None:
+        if self.listening:
+            self._stop_listening()
+
     def _build_stt(self, spec: str):
         from .audio.stt import make_stt
 
-        if self._stt_instance is not None and self._stt_spec == spec:
+        api_key = self.api_key_var.get().strip()
+        cache_key = (spec, api_key)
+        if self._stt_instance is not None and self._stt_spec == cache_key:
             return self._stt_instance
         cfg = Config(stt=spec)
-        vendor = spec.split(":", 1)[0].lower()
-        api_key = self.api_key_var.get().strip()
-        if api_key and vendor in PROVIDER_KEY_ENV:
-            os.environ[PROVIDER_KEY_ENV[vendor]] = api_key
-        stt = make_stt(spec, cfg)
+        stt = make_stt(spec, cfg, api_key=api_key or None)
         self._stt_instance = stt
-        self._stt_spec = spec
+        self._stt_spec = cache_key
         return stt
 
     def _ptt_keys_down(self) -> bool:
@@ -1360,8 +1476,9 @@ class FreefallWindowsGUI:
     def _transcribe_and_handle(self, pcm: bytes, rate: int, idle_status: str) -> None:
         import asyncio
 
-        if not pcm or not heard_speech(pcm, rate):
-            self.root.after(0, lambda: self._set_status(idle_status, OK))
+        if self.listen_stop.is_set() or not pcm or not heard_speech(pcm, rate):
+            if self.listening:
+                self.root.after(0, lambda: self._set_status(idle_status, OK))
             return
         spec = self.stt_var.get().strip() or STT_PRESETS[0]
         self.root.after(0, lambda: self._set_status("Transcribing...", WARN))
@@ -1370,7 +1487,11 @@ class FreefallWindowsGUI:
             raw = asyncio.run(stt.transcribe(pcm, rate)).strip()
         except Exception as exc:
             self._emit(f"Voice STT error ({spec}): {exc}", "err")
-            self.root.after(0, lambda: self._set_status(idle_status, OK))
+            if self.listening:
+                self.root.after(0, lambda: self._set_status(idle_status, OK))
+            return
+        # If the user toggled the mic off while transcribing, discard this utterance.
+        if self.listen_stop.is_set():
             return
         text = clean_transcript(raw)
         cleaned = text.strip(" .,!?;:").lower()
@@ -1394,8 +1515,7 @@ class FreefallWindowsGUI:
         self.root.after(0, lambda t=text: self._submit_voice_text(t))
 
     def _ptt_loop(self) -> None:
-        """Exact macOS-style Push-to-Talk: hold Ctrl+Space to record continuously,
-        never cutting off mid-sentence; release to transcribe and execute."""
+        """Push-to-Talk: hold Ctrl+Space to record continuously; release to transcribe and execute."""
         import sounddevice as sd
 
         rate = 16000
@@ -1430,11 +1550,12 @@ class FreefallWindowsGUI:
 
         rate = 16000
         blocksize = rate * 30 // 1000  # 30 ms chunks, matching sources.CHUNK_MS
-        # Generous 2.2s pause so natural breathing/thinking mid-sentence never cuts you off.
+        # Keeps listening continuously across multiple utterances until toggled OFF.
+        hangover_ms = 1800
         vad = EnergyVAD(
             rate=rate,
             start_ms=180,
-            hangover_ms=2200,
+            hangover_ms=hangover_ms,
             margin_db=14.0,
             noise_escape_ms=2800,
             max_utterance_s=45.0,
@@ -1467,13 +1588,15 @@ class FreefallWindowsGUI:
                         vad = EnergyVAD(
                             rate=rate,
                             start_ms=180,
-                            hangover_ms=2200,
+                            hangover_ms=hangover_ms,
                             margin_db=14.0,
                             noise_escape_ms=2800,
                             max_utterance_s=45.0,
                         )
                         continue
                     for ev in vad.feed(chunk, emit_speech=False):
+                        if self.listen_stop.is_set():
+                            break
                         if ev.kind == "start":
                             self.root.after(0, lambda: self._set_status("Hearing speech...", ACCENT))
                         elif ev.kind == "end" and ev.pcm:
@@ -1495,6 +1618,7 @@ class FreefallWindowsGUI:
         self._run_task()
 
     def _on_close(self) -> None:
+        self._hotkey_stop.set()
         self._stop_listening()
         self._stop_task()
         self._stop_brain()

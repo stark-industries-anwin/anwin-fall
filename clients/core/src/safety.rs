@@ -126,11 +126,13 @@ impl InputArbiter {
     }
 }
 
-/// What a client without UI answers to `confirm.request`.
+/// What a client answers to `confirm.request`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConfirmPolicy {
     #[default]
     Deny,
+    /// Prompt the user via an interactive client dialog (fails closed if none is attached).
+    Ask,
     Approve,
 }
 

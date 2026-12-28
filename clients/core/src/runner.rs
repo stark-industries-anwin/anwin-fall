@@ -23,7 +23,7 @@ use crate::fakes;
 use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
-use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, UserMonitor};
+use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, ConfirmPrompt, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,9 +37,13 @@ pub struct Args {
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
     pub yes: bool,
-    /// Auto-approve brain confirmation requests (`confirm.request`) instead
-    /// of silently denying them in the headless client.
+    /// Auto-approve non-forced brain confirmation requests (`confirm.request`).
+    /// Forced/critical confirmations (credentials, payments, signatures) still
+    /// require an interactive dialog or are denied.
     pub auto_approve: bool,
+    /// Prompt the user via the OS interactive confirmation dialog on
+    /// `confirm.request` instead of silently denying.
+    pub confirm_dialog: bool,
     /// Send password manager windows as they are (`--show-password-managers`);
     /// by default every frame blacks them out.
     pub show_password_managers: bool,
@@ -55,6 +59,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         seconds: 30,
         yes: false,
         auto_approve: false,
+        confirm_dialog: false,
         show_password_managers: false,
     };
     let mut it = args.iter();
@@ -69,6 +74,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
             "--auto-approve" => a.auto_approve = true,
+            "--confirm-dialog" => a.confirm_dialog = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -85,7 +91,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes] [--auto-approve] [--show-password-managers]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes] [--confirm-dialog] [--auto-approve] [--show-password-managers]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -171,6 +177,9 @@ pub struct RunHooks {
     /// the bundled brain). None: the token a launcher put in the environment
     /// for this brain URL, if any (`owner::from_env`).
     pub owner_token: Option<String>,
+    /// Optional interactive confirmation prompt (e.g. Win32 MessageBoxW) used
+    /// for `--confirm-dialog` and for forced critical confirmations.
+    pub confirm_prompt: Option<ConfirmPrompt>,
 }
 
 impl RunHooks {
@@ -182,6 +191,7 @@ impl RunHooks {
             user_events: Box::new(Vec::new),
             consent: None,
             owner_token: None,
+            confirm_prompt: None,
         }
     }
 }
@@ -222,6 +232,8 @@ pub fn run_with_output(
     cfg.hide_password_managers = !a.show_password_managers;
     if a.auto_approve {
         cfg.confirm = crate::safety::ConfirmPolicy::Approve;
+    } else if a.confirm_dialog {
+        cfg.confirm = crate::safety::ConfirmPolicy::Ask;
     }
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
@@ -252,6 +264,9 @@ pub fn run_with_output(
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    if let Some(prompt) = hooks.confirm_prompt {
+        c.set_confirm_prompt(prompt);
+    }
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
     if verified {

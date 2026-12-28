@@ -17,7 +17,16 @@ if (-not $hasMsvc) {
     Write-Host "MSVC Build Tools not found. Launching Visual Studio 2022 Build Tools installer..." -ForegroundColor Yellow
     Write-Host "Please accept the UAC prompt if it appears." -ForegroundColor Yellow
     $cached = Get-ChildItem "$env:LOCALAPPDATA\Temp\WinGet" -Recurse -Filter "vs_BuildTools.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    $useCached = $false
     if ($cached) {
+        $sig = Get-AuthenticodeSignature -FilePath $cached
+        if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match "O=Microsoft Corporation") {
+            $useCached = $true
+        } else {
+            Write-Host "Skipping cached installer (invalid or non-Microsoft signature): $cached" -ForegroundColor Red
+        }
+    }
+    if ($useCached) {
         $proc = Start-Process -FilePath $cached -ArgumentList "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" -Verb RunAs -PassThru -Wait
         if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
             throw "VS Build Tools installer exited with code $($proc.ExitCode)"
@@ -41,5 +50,13 @@ Write-Host "`nBuilding freefall-windows (release)..." -ForegroundColor Cyan
 & $cargo build --manifest-path "$RepoRoot\clients\Cargo.toml" --release -p freefall-windows
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 
-Write-Host "`nSUCCESS! Built binary: C:\ft\release\freefall-windows.exe" -ForegroundColor Green
+$builtExe = "C:\ft\release\freefall-windows.exe"
+$destDir = Join-Path $RepoRoot "bin"
+New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+$destExe = Join-Path $destDir "freefall-windows.exe"
+Copy-Item -Force -Path $builtExe -Destination $destExe
+$hash = (Get-FileHash -Algorithm SHA256 -Path $destExe).Hash.ToLowerInvariant()
+
+Write-Host "`nSUCCESS! Built and copied hardened binary to: $destExe" -ForegroundColor Green
+Write-Host "SHA-256: $hash" -ForegroundColor Gray
 Write-Host "You can now double-click 'Launch Freefall GUI.cmd' to start Freefall!" -ForegroundColor Green

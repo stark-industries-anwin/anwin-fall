@@ -56,6 +56,13 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// Check whether the currently focused element (across the desktop) is a
+    /// password/secure field. Returns `Ok(None)` when the backend has no global
+    /// focus probe, `Ok(Some(bool))` when checked, or `Err` on failure (caller
+    /// must fail closed).
+    fn focused_is_secure(&mut self) -> Result<Option<bool>, String> {
+        Ok(None)
+    }
 }
 
 pub trait Input {

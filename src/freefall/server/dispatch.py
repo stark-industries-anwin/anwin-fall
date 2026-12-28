@@ -190,6 +190,7 @@ class WireGate(SafetyGate):
             cmd_id=s.cmd_id,
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
             countdown_s=60,
+            force=bool(verdict.force),
         )
         await s.label("Working")
         return approved is True
