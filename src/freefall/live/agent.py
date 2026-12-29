@@ -138,14 +138,23 @@ TOOLS = [
             "required": ["op"],
         },
     ),
+]
+
+WINDOWS_TOOLS = [
     ToolSpec(
         "draft",
         "Draft a complete, accurate, well-formatted document (affidavit, letter, email, report, notice, etc.) using the full Gemini model and insert it directly into Microsoft Word.",
         {
             "type": "object",
             "properties": {
-                "instructions": {"type": "string", "description": "Complete description of what to draft, including any names, facts, language, or style requested."},
-                "new_document": {"type": "boolean", "description": "True to open a fresh blank Word document; False to append to the active Word document."},
+                "instructions": {
+                    "type": "string",
+                    "description": "Complete description of what to draft, including any names, facts, language, or style requested.",
+                },
+                "new_document": {
+                    "type": "boolean",
+                    "description": "True to open a fresh blank Word document; False to append to the active Word document.",
+                },
             },
             "required": ["instructions"],
         },
@@ -156,10 +165,34 @@ TOOLS = [
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["switch_tab", "focus", "open_blank", "save", "open_folder", "minimize", "minimize_all", "maximize", "restore", "close", "close_discard"]},
-                "app": {"type": "string", "description": "For switch_tab: tab title keyword (e.g. 'gmail', 'dashboard'), '1'..'9', 'next', or 'prev'. Otherwise app name (word, excel, explorer, chrome, notepad, edge...), 'current', 'all', window title, or folder/file name."},
-                "filename": {"type": "string", "description": "For action='save': desired filename, e.g. 'PowerOfAttorney.docx'."},
-                "folder": {"type": "string", "description": "For action='save': destination folder, e.g. 'desktop', 'documents', 'downloads', or folder name."},
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "switch_tab",
+                        "focus",
+                        "open_blank",
+                        "save",
+                        "open_folder",
+                        "minimize",
+                        "minimize_all",
+                        "maximize",
+                        "restore",
+                        "close",
+                        "close_discard",
+                    ],
+                },
+                "app": {
+                    "type": "string",
+                    "description": "For switch_tab: tab title keyword (e.g. 'gmail', 'dashboard'), '1'..'9', 'next', or 'prev'. Otherwise app name (word, excel, explorer, chrome, notepad, edge...), 'current', 'all', window title, or folder/file name.",
+                },
+                "filename": {
+                    "type": "string",
+                    "description": "For action='save': desired filename, e.g. 'PowerOfAttorney.docx'.",
+                },
+                "folder": {
+                    "type": "string",
+                    "description": "For action='save': destination folder, e.g. 'desktop', 'documents', 'downloads', or folder name.",
+                },
             },
             "required": ["action", "app"],
         },
@@ -171,7 +204,10 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "op": {"type": "string", "enum": ["save", "forget", "list"]},
-                "text": {"type": "string", "description": "Short clear instruction/preference to save or text to match when forgetting."},
+                "text": {
+                    "type": "string",
+                    "description": "Short clear instruction/preference to save or text to match when forgetting.",
+                },
             },
             "required": ["op"],
         },
@@ -380,7 +416,8 @@ class LiveAgent:
         if mem:
             # Put persistent user instructions FIRST so the realtime model gives them highest priority.
             prompt = f"HIGHEST PRIORITY — {mem}\n\n{prompt}\n\nREMINDER — Follow all persistent user instructions above in every single reply."
-        await self.backend.connect(prompt, TOOLS)
+        tools = [*TOOLS, *WINDOWS_TOOLS] if sys.platform == "win32" else TOOLS
+        await self.backend.connect(prompt, tools)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -683,7 +720,13 @@ class LiveAgent:
         return result
 
     async def _reply(self, ev: LiveEvent, result: dict) -> None:
-        if ev.name in {"act", "app_control", "draft"} and isinstance(result, dict):
+        backend_name = getattr(self.backend, "name", "")
+        if (
+            backend_name.startswith("gemini-live:")
+            and ev.name in {"act", "app_control", "draft"}
+            and isinstance(result, dict)
+            and result.get("error") not in {BARGED_IN, QUEUED_AFTER_DENY, "stopped by the user"}
+        ):
             result = self._with_feedback(dict(result), tool_name=ev.name)
         if ev.call_id:
             self._answered[ev.call_id] = result

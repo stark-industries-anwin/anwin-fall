@@ -321,8 +321,23 @@ def close_word(*, discard_unsaved: bool = False) -> tuple[bool, str]:
 
 
 _BLOCKED_FILE_EXTS = {
-    ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-    ".msi", ".msp", ".scr", ".reg", ".com", ".pif", ".hta", ".cpl",
+    ".exe",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".vbs",
+    ".vbe",
+    ".js",
+    ".jse",
+    ".wsf",
+    ".msi",
+    ".msp",
+    ".scr",
+    ".reg",
+    ".com",
+    ".pif",
+    ".hta",
+    ".cpl",
 }
 
 
@@ -374,7 +389,18 @@ def find_folder_or_file(query: str, *, folders_only: bool = False) -> Path | Non
     q_tokens = set(q.split())
     best_score = 0
     best_path: Path | None = None
-    skip_dirs = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "appdata", "node_modules", ".git", ".venv"}
+    skip_dirs = {
+        "windows",
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "$recycle.bin",
+        "system volume information",
+        "appdata",
+        "node_modules",
+        ".git",
+        ".venv",
+    }
 
     def consider(p: Path) -> None:
         nonlocal best_score, best_path
@@ -400,7 +426,9 @@ def find_folder_or_file(query: str, *, folders_only: bool = False) -> Path | Non
             if is_dir:
                 score += 5
             # Prefer shorter, closer matches on tie.
-            if score > best_score or (score == best_score and best_path is not None and len(str(p)) < len(str(best_path))):
+            if score > best_score or (
+                score == best_score and best_path is not None and len(str(p)) < len(str(best_path))
+            ):
                 best_score = score
                 best_path = p
 
@@ -592,7 +620,9 @@ def window_state_control(app_name: str, action: str) -> tuple[bool, str]:
     act = (action or "").strip().lower()
     key = (app_name or "current").strip().lower()
 
-    if act == "minimize_all" or (act == "minimize" and key in {"all", "everything", "windows", "all windows", "desktop"}):
+    if act == "minimize_all" or (
+        act == "minimize" and key in {"all", "everything", "windows", "all windows", "desktop"}
+    ):
         # Official Windows shell Minimize All Windows command (Shell_TrayWnd WM_COMMAND 419).
         tray = user32.FindWindowW("Shell_TrayWnd", None)
         if tray:

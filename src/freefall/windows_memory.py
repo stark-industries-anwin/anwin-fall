@@ -68,7 +68,9 @@ class LearnedMemory:
                 return {"version": 1, "notes": [], "recipes": []}
             raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
             if isinstance(raw, dict):
-                recipes = [r for r in (raw.get("recipes") or []) if isinstance(r, dict) and r.get("intent") and r.get("lines")]
+                recipes = [
+                    r for r in (raw.get("recipes") or []) if isinstance(r, dict) and r.get("intent") and r.get("lines")
+                ]
                 notes = [str(n).strip() for n in (raw.get("notes") or []) if isinstance(n, str) and n.strip()]
                 return {"version": 1, "notes": notes, "recipes": recipes}
         except Exception:
@@ -102,7 +104,8 @@ class LearnedMemory:
         # Replace older conflicting language preferences when saving a new "always speak in ..." rule.
         if re.search(r"\b(always\s+speak|speak\s+only|only\s+speak|reply\s+in)\b", low):
             notes = [
-                n for n in notes
+                n
+                for n in notes
                 if not re.search(r"\b(always\s+speak|speak\s+only|only\s+speak|reply\s+in)\b", n.lower())
             ]
         for existing in notes:

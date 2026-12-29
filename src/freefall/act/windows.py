@@ -272,10 +272,14 @@ class WindowsBackend:
             if e.kind == "mouse_down":
                 if e.button not in BUTTON_DOWN:
                     raise ValueError(f"unknown mouse button {e.button!r}")
+                if e.click_state > 1:
+                    time.sleep(0.06)
                 inputs.append(_mouse_input(BUTTON_DOWN[e.button]))
             elif e.kind == "mouse_up":
                 if e.button not in BUTTON_UP:
                     raise ValueError(f"unknown mouse button {e.button!r}")
+                if e.click_state >= 1:
+                    time.sleep(0.03)
                 inputs.append(_mouse_input(BUTTON_UP[e.button]))
             elif e.kind == "scroll":
                 # OSEvent scroll deltas are CGEvent line units: vertical negative

@@ -100,10 +100,7 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
         count = 2 if v == "double" else a.get("count", 1)
         evs = [OSEvent("mouse_move", x, y, flags=f)]
         for n in range(1, count + 1):
-            if n > 1:
-                evs.append(OSEvent("sleep", ms=60))
             evs.append(OSEvent("mouse_down", x, y, button=button, click_state=n, flags=f))
-            evs.append(OSEvent("sleep", ms=30))
             evs.append(OSEvent("mouse_up", x, y, button=button, click_state=n, flags=f))
         return evs
 

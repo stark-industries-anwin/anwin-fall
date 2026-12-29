@@ -944,6 +944,7 @@ class FreefallWindowsGUI:
         self.voice_mode_var = tk.StringVar(value=saved["voice_mode"])
         self.live_client = None
         from .windows_memory import LearnedMemory
+
         self.memory = LearnedMemory()
         self.toggle_hotkey_var = tk.StringVar(value=saved["toggle_hotkey"])
         self.mic_device_var = tk.StringVar(value=saved["mic_device"] or SYSTEM_DEFAULT_MIC)
@@ -1209,9 +1210,13 @@ class FreefallWindowsGUI:
         ).grid(row=5, column=3, sticky="w", pady=4)
         mem_box = ttk.Frame(cfg_card, style="Card.TFrame")
         mem_box.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(2, 0))
-        self.mem_label = ttk.Label(mem_box, text=f"Saved memories & shortcuts: {self.memory.count()}", style="Muted.TLabel")
+        self.mem_label = ttk.Label(
+            mem_box, text=f"Saved memories & shortcuts: {self.memory.count()}", style="Muted.TLabel"
+        )
         self.mem_label.pack(side="left", padx=(0, 8))
-        ttk.Button(mem_box, text="View / Add", style="Ghost.TButton", command=self._open_memory_dialog).pack(side="left", padx=(0, 6))
+        ttk.Button(mem_box, text="View / Add", style="Ghost.TButton", command=self._open_memory_dialog).pack(
+            side="left", padx=(0, 6)
+        )
         ttk.Button(mem_box, text="Clear All", style="Ghost.TButton", command=self._clear_memory).pack(side="left")
 
         # Session controls card
@@ -1606,7 +1611,9 @@ class FreefallWindowsGUI:
         reload_list()
 
     def _clear_memory(self) -> None:
-        if messagebox.askyesno("Clear Learned Memory", "Delete all saved instructions and learned shortcuts?", parent=self.root):
+        if messagebox.askyesno(
+            "Clear Learned Memory", "Delete all saved instructions and learned shortcuts?", parent=self.root
+        ):
             self.memory.clear()
             self._update_memory_label()
             self._emit("Cleared learned task memory.", "info")

@@ -482,7 +482,8 @@ class WindowsLiveClient:
         async with connect(self.cfg.brain_url, max_size=16 * 1024 * 1024, open_timeout=8) as ws:
             self._ws = ws
             await ws.send(_env_make("", "session.create", create_data))
-            raw_created = await asyncio.wait_for(ws.recv(), timeout=10)
+            async with asyncio.timeout(10):
+                raw_created = await ws.recv()
             created_evt = json.loads(raw_created)
             if created_evt.get("type") != "session.created":
                 raise RuntimeError(f"unexpected handshake reply: {created_evt}")
@@ -558,9 +559,7 @@ class WindowsLiveClient:
                     if self._executor:
                         self._executor.release_all()
                     try:
-                        await ws.send(
-                            _env_make(self._session_id, "computer.input.nack", {"scope": "escape"})
-                        )
+                        await ws.send(_env_make(self._session_id, "computer.input.nack", {"scope": "escape"}))
                     except Exception:
                         pass
                     self._stop.set()
@@ -678,8 +677,9 @@ class WindowsLiveClient:
         ):
             while not self._stop.is_set():
                 try:
-                    pcm = await asyncio.wait_for(q.get(), timeout=0.2)
-                except asyncio.TimeoutError:
+                    async with asyncio.timeout(0.2):
+                        pcm = await q.get()
+                except TimeoutError:
                     continue
                 if capture_rate != IN_RATE:
                     pcm = resample_pcm16(pcm, capture_rate, IN_RATE)
@@ -795,9 +795,7 @@ class WindowsLiveClient:
                 )
                 if self.cfg.auto_approve and not forced and is_close_only:
                     self.on_log(f"confirm auto-approved (close shortcut, self-close guard active): {desc}", "warn")
-                    await ws.send(
-                        _env_make(self._session_id, "confirm.reply", {"confirm_id": cid, "approved": True})
-                    )
+                    await ws.send(_env_make(self._session_id, "confirm.reply", {"confirm_id": cid, "approved": True}))
                     continue
                 prev_hwnd = ctypes.windll.user32.GetForegroundWindow() if sys.platform == "win32" else 0
                 approved = await asyncio.to_thread(win32_confirm_dialog, "Freefall Live — Confirm Action", desc)
@@ -806,9 +804,7 @@ class WindowsLiveClient:
                     # Restore focus to the app the user was working in before the popup appeared.
                     ctypes.windll.user32.SetForegroundWindow(prev_hwnd)
                     await asyncio.sleep(0.15)
-                await ws.send(
-                    _env_make(self._session_id, "confirm.reply", {"confirm_id": cid, "approved": approved})
-                )
+                await ws.send(_env_make(self._session_id, "confirm.reply", {"confirm_id": cid, "approved": approved}))
             elif etype == "computer.commands":
                 await self._exec_commands(ws, d.get("cmds") or [])
 
@@ -838,7 +834,9 @@ class WindowsLiveClient:
         if batch_all_ok and self._pending_batch_ok and self._last_user_text and self._pending_batch_lines:
             if self.cfg.mode == "drive":
                 if self._memory.record(self._last_user_text, self._pending_batch_lines):
-                    self.on_log(f"learned: \"{self._last_user_text[:60]}\" ({len(self._pending_batch_lines)} step(s))", "info")
+                    self.on_log(
+                        f'learned: "{self._last_user_text[:60]}" ({len(self._pending_batch_lines)} step(s))', "info"
+                    )
 
     async def _run_one_command(self, raw_line: str) -> tuple[bool, str]:
         try:
