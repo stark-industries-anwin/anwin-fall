@@ -35,6 +35,21 @@ pub struct WinInput {
     held: Held,
     /// The layout the keys in `held` went down with (public #1561).
     held_layout: keys::HeldLayout<HKL>,
+    /// Allow opening opt-in allowlisted Windows admin/system consoles.
+    allow_system_tools: bool,
+    /// Interactive confirmation prompt (Win32 MessageBoxW) required before
+    /// launching any `AdminProgram` (fails closed when None).
+    confirm_admin: Option<fn(&str, bool) -> bool>,
+}
+
+impl WinInput {
+    pub fn new(allow_system_tools: bool, confirm_admin: Option<fn(&str, bool) -> bool>) -> Self {
+        Self {
+            allow_system_tools,
+            confirm_admin,
+            ..Default::default()
+        }
+    }
 }
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -306,123 +321,80 @@ impl Input for WinInput {
     }
 
     fn open_app(&mut self, name: &str) -> Result<&'static str, String> {
-        let raw = name.trim();
-        if raw.is_empty()
-            || raw.len() > 120
-            || raw.contains(['\0', '\r', '\n', '&', '|', ';', '`', '$', '<', '>', '"'])
-        {
-            return Err("bad_command: invalid app name".into());
-        }
-        let key = raw.to_ascii_lowercase();
-        let key = key.strip_suffix(".exe").unwrap_or(&key);
-        // Existing folder or file path: open directly via Explorer.
-        let as_path = std::path::Path::new(raw);
-        if as_path.exists() {
-            std::process::Command::new("explorer.exe")
-                .arg(as_path)
-                .spawn()
-                .map_err(|e| format!("open failed for {raw}: {e}"))?;
-            return Ok("win32-open");
-        }
-        // Known user folders.
-        if let Some(sub) = match key {
-            "desktop" => Some("Desktop"),
-            "downloads" | "download" => Some("Downloads"),
-            "documents" | "document" | "docs" => Some("Documents"),
-            "pictures" | "photos folder" => Some("Pictures"),
-            "music" => Some("Music"),
-            "videos" | "video" => Some("Videos"),
-            "home" | "user" => Some(""),
-            _ => None,
-        } && let Some(home) = std::env::var_os("USERPROFILE")
-        {
-            let target = if sub.is_empty() {
-                std::path::PathBuf::from(home)
-            } else {
-                std::path::PathBuf::from(home).join(sub)
-            };
-            std::process::Command::new("explorer.exe")
-                .arg(target)
-                .spawn()
-                .map_err(|e| format!("open failed for {raw}: {e}"))?;
-            return Ok("win32-open");
-        }
-        let program: &str = match key {
-            "notepad" => "notepad.exe",
-            "paint" | "mspaint" => "mspaint.exe",
-            "calculator" | "calc" => "calc.exe",
-            "explorer" | "file explorer" | "files" => "explorer.exe",
-            "chrome" | "google chrome" => "chrome.exe",
-            "edge" | "microsoft edge" => "msedge.exe",
-            "firefox" => "firefox.exe",
-            "brave" => "brave.exe",
-            "wordpad" | "write" => "write.exe",
-            "task manager" | "taskmgr" => "taskmgr.exe",
-            "control panel" | "control" => "control.exe",
-            "cmd" | "command prompt" => "cmd.exe",
-            "powershell" => "powershell.exe",
-            "terminal" | "windows terminal" => "wt.exe",
-            "snipping tool" | "snip" => "snippingtool.exe",
-            "vscode" | "vs code" | "visual studio code" | "code" => "code.cmd",
-            "settings" => "ms-settings:",
-            "store" | "microsoft store" => "ms-windows-store:",
-            "photos" => "ms-photos:",
-            "camera" => "microsoft.windows.camera:",
-            "clock" | "alarms" => "ms-clock:",
-            _ => raw,
+        let user_profile = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+        let target = crate::apps::resolve_open_target_with_admin(
+            name,
+            user_profile.as_deref(),
+            &|p| p.exists(),
+            self.allow_system_tools,
+        )?;
+
+        let strip_secrets = |cmd: &mut std::process::Command| {
+            for (k, _) in std::env::vars_os() {
+                if let Some(s) = k.to_str()
+                    && crate::apps::is_secret_env(s)
+                {
+                    cmd.env_remove(&k);
+                }
+            }
         };
-        if program.ends_with(':') {
-            std::process::Command::new("explorer.exe")
-                .arg(program)
-                .spawn()
-                .map_err(|e| format!("open failed for {raw}: {e}"))?;
-            return Ok("win32-open");
-        }
-        // Try launching directly first (PATH / built-in Windows apps).
-        if std::process::Command::new(program).spawn().is_ok() {
-            return Ok("win32-open");
-        }
-        // Common install locations not always on PATH.
-        let candidates: &[&str] = match key {
-            "chrome" | "google chrome" => &[
-                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            ],
-            "edge" | "microsoft edge" => &[
-                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            ],
-            "firefox" => &[
-                r"C:\Program Files\Mozilla Firefox\firefox.exe",
-                r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
-            ],
-            "brave" => &[r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"],
-            _ => &[],
-        };
-        for path in candidates {
-            if std::path::Path::new(path).is_file() {
-                std::process::Command::new(path)
-                    .spawn()
-                    .map_err(|e| format!("open failed for {raw}: {e}"))?;
-                return Ok("win32-open");
+
+        match target {
+            crate::apps::OpenTarget::ExplorerPath(path) => {
+                let mut cmd = std::process::Command::new("explorer.exe");
+                cmd.arg(path);
+                strip_secrets(&mut cmd);
+                cmd.spawn().map_err(|e| format!("open failed: {e}"))?;
+                Ok("win32-open")
+            }
+            crate::apps::OpenTarget::Uri(uri) => {
+                let mut cmd = std::process::Command::new("explorer.exe");
+                cmd.arg(uri);
+                strip_secrets(&mut cmd);
+                cmd.spawn().map_err(|e| format!("open failed: {e}"))?;
+                Ok("win32-open")
+            }
+            crate::apps::OpenTarget::Program(program) => {
+                let mut cmd = std::process::Command::new(program);
+                strip_secrets(&mut cmd);
+                cmd.spawn().map_err(|e| format!("open failed for {program}: {e}"))?;
+                Ok("win32-open")
+            }
+            crate::apps::OpenTarget::Candidates(candidates) => {
+                for &candidate in candidates {
+                    if candidate.contains('\\') && !std::path::Path::new(candidate).is_file() {
+                        continue;
+                    }
+                    let mut cmd = std::process::Command::new(candidate);
+                    strip_secrets(&mut cmd);
+                    if cmd.spawn().is_ok() {
+                        return Ok("win32-open");
+                    }
+                }
+                Err(format!("open failed: could not find app {name:?}"))
+            }
+            crate::apps::OpenTarget::AdminProgram(program) => {
+                let summary = format!("Open Windows system/admin tool: {program}");
+                let approved = self.confirm_admin.is_some_and(|ask| ask(&summary, true));
+                if !approved {
+                    return Err("bad_command: user declined opening admin/system tool".into());
+                }
+                let mut cmd = if program.ends_with(".msc") {
+                    let mut c = std::process::Command::new("mmc.exe");
+                    c.arg(program);
+                    c
+                } else if program.ends_with(".cpl") {
+                    let mut c = std::process::Command::new("control.exe");
+                    c.arg(program);
+                    c
+                } else {
+                    std::process::Command::new(program)
+                };
+                strip_secrets(&mut cmd);
+                cmd.spawn().map_err(|e| format!("open failed for {program}: {e}"))?;
+                Ok("win32-open-admin")
             }
         }
-        // Fallback: ask PowerShell Start-Process with the literal name (App Paths / Start aliases).
-        let status = std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                "Start-Process",
-                "-FilePath",
-                raw,
-            ])
-            .status();
-        if status.is_ok_and(|s| s.success()) {
-            return Ok("win32-open");
-        }
-        Err(format!("open failed: could not find app {raw:?}"))
     }
 }
 

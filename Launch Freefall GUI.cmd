@@ -1,7 +1,9 @@
 @echo off
 setlocal
 set "ROOT=%~dp0"
-if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
+if exist "%ROOT%.venv\Scripts\python.exe" (
+    set "PY=%ROOT%.venv\Scripts\python.exe"
+) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
     set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 ) else (
     set "PY=python"

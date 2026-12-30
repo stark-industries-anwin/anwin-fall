@@ -1858,12 +1858,22 @@ def cmd_serve(args):
     if not 0 <= args.port <= 65535:
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
-    if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("FREEFALL_OWNER_TOKEN"):
-        print(
-            f"error: refusing to bind brain to non-loopback host {args.host!r} without FREEFALL_OWNER_TOKEN set.",
-            file=sys.stderr,
-        )
-        return 2
+    from .config import _is_loopback as _is_loopback_host
+    from .server import MIN_OWNER_TOKEN_LEN, OWNER_TOKEN_ENV, is_valid_owner_token
+
+    if not _is_loopback_host(args.host):
+        try:
+            socket.getaddrinfo(args.host, args.port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            print(f"error: cannot listen on {args.host}:{args.port}: {exc.strerror or exc}", file=sys.stderr)
+            return 2
+        if not is_valid_owner_token(os.environ.get(OWNER_TOKEN_ENV)):
+            print(
+                f"error: refusing to bind brain to non-loopback host {args.host!r} "
+                f"without {OWNER_TOKEN_ENV} set (minimum {MIN_OWNER_TOKEN_LEN} characters).",
+                file=sys.stderr,
+            )
+            return 2
     print(
         f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
         flush=True,

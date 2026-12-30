@@ -403,6 +403,10 @@ pub struct ConfirmRequest {
     pub cmd_id: Option<String>,
     pub summary: String,
     pub countdown_s: f64,
+    /// True for critical actions (credentials, payments, signatures, close/quit)
+    /// that must never be silently auto-approved.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

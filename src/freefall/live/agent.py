@@ -35,13 +35,34 @@ from .resolve import Found, Resolver
 
 LIVE_PROMPT = f"""You are Freefall, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
-Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
+Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep replies short and natural (never read out pixel coordinates).
+ALWAYS give proactive spoken updates: say one short phrase when starting work, a brief update if a multi-step task is still running, and immediately announce when it succeeds or fails — never go silent after calling a tool and wait for the user to ask again.
+CONTINUITY & HONESTY RULES (CRITICAL):
+- For multi-step requests (especially Chrome flows like "send code, switch to Gmail, copy it, switch back, paste, submit"), keep calling tools one step after another until the ENTIRE request is actually completed and verified on screen. NEVER stop halfway (after step 1 or 2) and wait for the user to ask again!
+- CHROME / BROWSER TABS: NEVER click around y=40 (that is the address bar, NOT the tab strip!). To switch to an ALREADY-OPENED tab (e.g. Gmail, YouTube, Dashboard, Login), ALWAYS call app_control(action="switch_tab", app="<keyword or 1..9 or next/prev>"). To bring an already-open Chrome window to the front, call app_control(action="focus", app="chrome"). Prefer switch_tab over opening a duplicate tab!
+- NEVER claim a file is saved, opened, or closed unless the tool returned ok=true with verified confirmation.
+- To save a Word document, ALWAYS call app_control(action="save", app="word", filename="...", folder="desktop") instead of pressing ctrl+s + enter blindly!
+- PERSISTENT MEMORY: Whenever the user gives a lasting instruction, preference, language choice (e.g., "always speak in Malayalam"), workflow rule (e.g., "always tell me when a step finishes"), name, or default folder/style — OR says "remember this" / "don't forget" — IMMEDIATELY call remember(op="save", text="...") so it persists even after Freefall is closed and relaunched! Always follow every remembered instruction listed below.
 
 Tools:
+- remember(op, text): persistent cross-session memory! op "save" saves an instruction/preference permanently to disk, "forget" removes matching ones, "list" returns all saved instructions. Never save passwords/secrets/keys.
+- app_control(action, app, filename, folder): BEST way to control Chrome tabs, focus open apps, open a blank Word doc, save a Word doc reliably with disk verification, open any folder/file by name, or close/minimize apps cleanly on Windows:
+    action "switch_tab" (app "<tab keyword like 'gmail' or 'dashboard'>"|"1".."9"|"next"|"prev") -> uses Chrome/Edge native Ctrl+Shift+A tab search or Ctrl+1..9 to jump directly to an already-opened tab in 0.5s!
+    action "focus" (app "chrome"|"edge"|"word"|"explorer"|"notepad"|title) -> brings an already-open app window to the front cleanly.
+    action "open_blank" (app "word") -> skips Word Start Screen and opens a fresh blank document instantly.
+    action "save" (app "word", filename "my_doc.docx", folder "desktop"|"documents"|"downloads"|folder_name) -> saves via Word COM as real .docx and verifies the file exists on disk!
+    action "open_folder" (app "final print word" or "date wise" or "E:\\date wise") -> searches Desktop/Documents/Downloads and local drives and opens the folder/file directly in File Explorer (NEVER say a folder is not clear to see — call open_folder!).
+    action "close" (app "word"|"explorer"|"file explorer"|"chrome"|"notepad"|"excel"|"powerpoint"|"edge"|"calculator"|"paint") -> closes the app or File Explorer folder windows cleanly without getting stuck on Save dialogs (never use repeated alt+f4 + tab + enter).
+    action "minimize" | "maximize" | "restore" (app "current"|"all"|"word"|"chrome"|"explorer"|window_title) -> minimizes/maximizes/restores windows via native Win32 API (NEVER use press win+down / press win+m!).
+    action "minimize_all" (app "all") -> minimizes all open windows to show the desktop.
+- draft(instructions, new_document): BEST way to draft/write/compose ANY document, legal affidavit, letter, notice, email, report, or essay in Microsoft Word! Calls a full-accuracy Gemini writing model (not the small live voice model) and inserts the complete formatted text straight into Word in one step. ALWAYS prefer draft(...) over typing long text line by line!
 - act(lines): run Freefall command lines in order, one per item:
+    open "app"         (fast app/URL launch: "word", "excel", "powerpoint", "outlook", "onenote", "notepad", "chrome", "edge", "firefox", "brave", "vscode", "calculator", "paint", "explorer", "settings", "task manager", "downloads", "documents", "https://youtube.com")
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
-  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
+  Prefer app_control / open "app" over pressing Win/Win+R to launch apps or websites.
+  @"target" is a short, specific description of a visible element ("search field", "Search button", "second result", "Chrome profile Anwin"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates unless you just got a miss.
+  If a click misses, use find("element description") first to confirm where it is, or tell the user clearly instead of guessing blindly.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
@@ -52,7 +73,7 @@ Tools:
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
-If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
+If a tool fails, fix it or tell the user in a few words right away. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
 ACT_LINE_LIMIT = 12
 OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
@@ -113,6 +134,80 @@ TOOLS = [
             "properties": {
                 "op": {"type": "string", "enum": ["delegate", "add", "status", "stop"]},
                 "text": {"type": "string"},
+            },
+            "required": ["op"],
+        },
+    ),
+]
+
+WINDOWS_TOOLS = [
+    ToolSpec(
+        "draft",
+        "Draft a complete, accurate, well-formatted document (affidavit, letter, email, report, notice, etc.) using the full Gemini model and insert it directly into Microsoft Word.",
+        {
+            "type": "object",
+            "properties": {
+                "instructions": {
+                    "type": "string",
+                    "description": "Complete description of what to draft, including any names, facts, language, or style requested.",
+                },
+                "new_document": {
+                    "type": "boolean",
+                    "description": "True to open a fresh blank Word document; False to append to the active Word document.",
+                },
+            },
+            "required": ["instructions"],
+        },
+    ),
+    ToolSpec(
+        "app_control",
+        "Control Chrome/Edge tabs (jump to already-opened tabs via Ctrl+Shift+A / Ctrl+1..9), focus open apps, open a fresh blank Microsoft Word document, save the active Word document to disk (verified .docx), open any folder or document by name, or minimize/maximize/restore/close Windows apps cleanly.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "switch_tab",
+                        "focus",
+                        "open_blank",
+                        "save",
+                        "open_folder",
+                        "minimize",
+                        "minimize_all",
+                        "maximize",
+                        "restore",
+                        "close",
+                        "close_discard",
+                    ],
+                },
+                "app": {
+                    "type": "string",
+                    "description": "For switch_tab: tab title keyword (e.g. 'gmail', 'dashboard'), '1'..'9', 'next', or 'prev'. Otherwise app name (word, excel, explorer, chrome, notepad, edge...), 'current', 'all', window title, or folder/file name.",
+                },
+                "filename": {
+                    "type": "string",
+                    "description": "For action='save': desired filename, e.g. 'PowerOfAttorney.docx'.",
+                },
+                "folder": {
+                    "type": "string",
+                    "description": "For action='save': destination folder, e.g. 'desktop', 'documents', 'downloads', or folder name.",
+                },
+            },
+            "required": ["action", "app"],
+        },
+    ),
+    ToolSpec(
+        "remember",
+        "Save, forget, or list persistent user instructions and preferences (language, name, workflow rules, default folders, drafting style) that survive closing and relaunching Freefall.",
+        {
+            "type": "object",
+            "properties": {
+                "op": {"type": "string", "enum": ["save", "forget", "list"]},
+                "text": {
+                    "type": "string",
+                    "description": "Short clear instruction/preference to save or text to match when forgetting.",
+                },
             },
             "required": ["op"],
         },
@@ -316,7 +411,13 @@ class LiveAgent:
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        prompt = LIVE_PROMPT
+        mem = (getattr(self.s, "memory", "") or "").strip()
+        if mem:
+            # Put persistent user instructions FIRST so the realtime model gives them highest priority.
+            prompt = f"HIGHEST PRIORITY — {mem}\n\n{prompt}\n\nREMINDER — Follow all persistent user instructions above in every single reply."
+        tools = [*TOOLS, *WINDOWS_TOOLS] if sys.platform == "win32" else TOOLS
+        await self.backend.connect(prompt, tools)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -486,7 +587,16 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
-            self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
+            # Accumulate words smoothly across incremental chunks without wiping mid-sentence.
+            if self.agent_text == "" and self.user_text and ev.final and len(ev.text) < len(self.user_text):
+                self.user_text = self.user_text + ev.text
+            elif not ev.final:
+                if ev.text.startswith(self.user_text):
+                    self.user_text = ev.text
+                else:
+                    self.user_text = self.user_text + ev.text
+            else:
+                self.user_text = ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
             if ev.final and self.duplex and is_stop(ev.text):
@@ -505,7 +615,6 @@ class LiveAgent:
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
-                self.user_text = ""
                 if self.duplex:
                     self.heard_stop = False
                     await self._barge_in()
@@ -521,6 +630,7 @@ class LiveAgent:
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
             self.agent_text = ""
+            self.user_text = ""
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
@@ -567,6 +677,9 @@ class LiveAgent:
             "say": self.tool_say,
             "task": self.tool_task,
             "draw": self.tool_draw,
+            "draft": self.tool_draft,
+            "app_control": self.tool_app_control,
+            "remember": self.tool_remember,
         }.get(ev.name)
         try:
             result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
@@ -593,7 +706,28 @@ class LiveAgent:
         )
         await self._reply(ev, result)
 
+    def _with_feedback(self, result: dict, *, tool_name: str) -> dict:
+        if result.get("ok"):
+            result.setdefault(
+                "next_action",
+                "Look at the screen right now. If the user's goal is NOT yet achieved, immediately retry using a better method (e.g. double-click instead of click, app_control open_folder/open_blank/minimize/close, or find()). Once complete, IMMEDIATELY speak a short confirmation telling the user it is done.",
+            )
+        else:
+            result.setdefault(
+                "next_action",
+                f"{tool_name} failed — immediately retry once with a different approach or clearly tell the user why it failed right now.",
+            )
+        return result
+
     async def _reply(self, ev: LiveEvent, result: dict) -> None:
+        backend_name = getattr(self.backend, "name", "")
+        if (
+            backend_name.startswith("gemini-live:")
+            and ev.name in {"act", "app_control", "draft"}
+            and isinstance(result, dict)
+            and result.get("error") not in {BARGED_IN, QUEUED_AFTER_DENY, "stopped by the user"}
+        ):
+            result = self._with_feedback(dict(result), tool_name=ev.name)
         if ev.call_id:
             self._answered[ev.call_id] = result
             while len(self._answered) > 64:
@@ -607,6 +741,100 @@ class LiveAgent:
         key = f"t{len(self.refs) + 1}"
         self.refs[key] = found
         return key
+
+    async def tool_remember(self, op: str = "list", text: str = "") -> dict:
+        from ..windows_memory import LearnedMemory
+
+        mem = LearnedMemory()
+        action = (op or "list").strip().lower()
+        if action == "save":
+            ok, msg = await asyncio.to_thread(mem.add_note, text)
+            if ok:
+                self.s.memory = mem.format_for_prompt()
+                await self.s.emit("say", text=f"memory: {msg}")
+            return {"ok": ok, "summary": msg, "notes": mem.list_notes()}
+        if action == "forget":
+            ok, msg = await asyncio.to_thread(mem.remove_note, text)
+            if ok:
+                self.s.memory = mem.format_for_prompt()
+                await self.s.emit("say", text=f"memory: {msg}")
+            return {"ok": ok, "summary": msg, "notes": mem.list_notes()}
+        if action == "list":
+            notes = await asyncio.to_thread(mem.list_notes)
+            return {"ok": True, "notes": notes, "count": len(notes)}
+        return {"ok": False, "error": f"unknown remember op {op!r}"}
+
+    async def tool_draft(self, instructions: str = "", new_document: bool = True) -> dict:
+        if sys.platform != "win32":
+            return {"ok": False, "error": "draft tool is currently Windows Word only"}
+        if not instructions or not instructions.strip():
+            return {"ok": False, "error": "missing instructions"}
+        if self.s.mode != "drive":
+            return {"ok": False, "error": "switch mode to drive to insert drafts into Word"}
+        from ..windows_office import generate_high_quality_draft, insert_draft_into_word
+
+        api_key = self.s.cfg.api_key("gemini") or ""
+        base_url = self.s.cfg.base_url("gemini")
+        try:
+            text = await generate_high_quality_draft(instructions, api_key=api_key, base_url=base_url)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:200]}
+        ok, msg = await asyncio.to_thread(insert_draft_into_word, text, new_document=bool(new_document))
+        await self.s.emit("say", text=msg if ok else f"Draft warning: {msg}")
+        return {"ok": ok, "summary": msg, "chars": len(text)}
+
+    async def tool_app_control(
+        self, action: str = "", app: str = "word", filename: str = "", folder: str = "desktop"
+    ) -> dict:
+        if sys.platform != "win32":
+            return {"ok": False, "error": "app_control is currently Windows only"}
+        if self.s.mode != "drive":
+            return {"ok": True, "summary": f"dry-run: would {action} {app}"}
+        from ..windows_office import (
+            close_app_window,
+            close_word,
+            focus_app_window,
+            open_folder_or_file,
+            open_word_blank,
+            save_word_document,
+            switch_browser_tab,
+            window_state_control,
+        )
+
+        act = (action or "").strip().lower()
+        name = (app or "word").strip()
+        low = name.lower()
+        if act == "switch_tab":
+            ok, msg = await asyncio.to_thread(switch_browser_tab, name, "chrome")
+            return {"ok": ok, "summary": msg}
+        if act == "focus":
+            ok, msg = await asyncio.to_thread(focus_app_window, name)
+            return {"ok": ok, "summary": msg}
+        if act in {"minimize", "minimize_all", "maximize", "restore"}:
+            ok, msg = await asyncio.to_thread(window_state_control, name, act)
+            return {"ok": ok, "summary": msg}
+        if act == "open_blank":
+            if low in {"word", "microsoft word", "ms word", "winword"}:
+                ok, msg = await asyncio.to_thread(open_word_blank)
+                return {"ok": ok, "summary": msg}
+            return {"ok": False, "error": f"open_blank not implemented for {app}"}
+        if act == "save":
+            if low in {"word", "microsoft word", "ms word", "winword"}:
+                ok, msg = await asyncio.to_thread(save_word_document, filename, folder or "desktop")
+                await self.s.emit("say", text=msg)
+                return {"ok": ok, "summary": msg}
+            return {"ok": False, "error": f"save not implemented for {app}"}
+        if act == "open_folder":
+            ok, msg = await asyncio.to_thread(open_folder_or_file, name)
+            return {"ok": ok, "summary": msg}
+        if act in {"close", "close_discard"}:
+            discard = act == "close_discard"
+            if low in {"word", "microsoft word", "ms word", "winword"}:
+                ok, msg = await asyncio.to_thread(close_word, discard_unsaved=discard)
+                return {"ok": ok, "summary": msg}
+            ok, msg = await asyncio.to_thread(close_app_window, low, discard_unsaved=discard)
+            return {"ok": ok, "summary": msg}
+        return {"ok": False, "error": f"unknown action {action!r}"}
 
     async def tool_find(self, target: str = "") -> dict:
         f = await self.resolver.find(target, wait_s=0.6)

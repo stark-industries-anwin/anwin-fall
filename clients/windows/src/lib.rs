@@ -21,6 +21,7 @@
 //! The `win` module only calls the Windows APIs and is compiled on Windows
 //! (checked from a Mac with `make check-windows`).
 
+pub mod apps;
 pub mod background;
 pub mod brain;
 pub mod frame;
@@ -132,10 +133,48 @@ pub fn explain(error: String) -> String {
 }
 
 #[cfg(windows)]
+fn confirm_dialog(summary: &str, force: bool) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
+    };
+    use windows::core::PCWSTR;
+
+    let title = if force {
+        "Freefall — Critical Action Confirmation"
+    } else {
+        "Freefall — Confirm Action"
+    };
+    let body = if force {
+        format!(
+            "CRITICAL ACTION (always requires confirmation):\n\n{summary}\n\nAllow Freefall to perform this action?"
+        )
+    } else {
+        format!("Allow Freefall to perform this action?\n\n{summary}")
+    };
+    let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let body_w: Vec<u16> = body.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: null-terminated UTF-16 buffers outlive the modal call.
+    let res = unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(body_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    res == IDYES
+}
+
+#[cfg(windows)]
 fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Result<(), String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
-    let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
+    let backends = win::backends(
+        target,
+        a.mode == freefall_client_core::protocol::Mode::Background,
+        a.allow_system_tools,
+        confirm_dialog,
+    )?;
     let monitor = win::monitor::Monitor::start()?;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
@@ -145,6 +184,7 @@ fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Re
         // What is shared, printed once the user said yes.
         consent: Some(Gate::terminal(a.yes).sharing(disclosure(a))),
         owner_token,
+        confirm_prompt: Some(Box::new(confirm_dialog)),
     };
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
@@ -156,6 +196,7 @@ fn real(a: &Args, owner_token: Option<String>, _: impl FnMut(String)) -> Result<
         user_events: Box::new(Vec::new),
         consent: Some(Gate::terminal(a.yes)),
         owner_token,
+        confirm_prompt: None,
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
 }
