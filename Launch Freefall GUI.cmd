@@ -8,10 +8,10 @@ if exist "%ROOT%.venv\Scripts\python.exe" (
 ) else (
     set "PY=python"
 )
-echo Starting Freefall for Windows GUI...
+echo Starting Anwin Fall for Windows GUI...
 "%PY%" -m freefall.windows_gui
 if errorlevel 1 (
     echo.
-    echo [ERROR] Freefall GUI exited with error code %ERRORLEVEL%.
+    echo [ERROR] Anwin Fall GUI exited with error code %ERRORLEVEL%.
     pause
 )

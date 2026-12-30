@@ -304,7 +304,7 @@ class ScreenOverlay:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.win = tk.Toplevel(root)
-        self.win.title("Freefall Overlay")
+        self.win.title("Anwin Fall Overlay")
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.configure(bg=self.TRANSPARENT_COLOR)
@@ -328,7 +328,9 @@ class ScreenOverlay:
         self._pill_bg = self.canvas.create_rectangle(
             sw // 2 - 110, 6, sw // 2 + 110, 30, fill=CARD, outline=ACCENT, width=1
         )
-        self._pill_text = self.canvas.create_text(sw // 2, 18, text="FREEFALL", fill=TEXT, font=("Segoe UI", 9, "bold"))
+        self._pill_text = self.canvas.create_text(
+            sw // 2, 18, text="ANWIN FALL", fill=TEXT, font=("Segoe UI", 9, "bold")
+        )
 
         if sys.platform == "win32":
             try:
@@ -369,15 +371,15 @@ class ScreenOverlay:
             return
         label = status_text.upper()
         if "RECORDING" in label or "HEARING" in label:
-            label = "FREEFALL • RECORDING"
+            label = "ANWIN FALL • RECORDING"
         elif "LISTENING" in label:
-            label = "FREEFALL • LISTENING"
+            label = "ANWIN FALL • LISTENING"
         elif "TRANSCRIBING" in label:
-            label = "FREEFALL • TRANSCRIBING"
+            label = "ANWIN FALL • TRANSCRIBING"
         elif "AUDITING" in label or "THINKING" in label:
-            label = "FREEFALL • THINKING"
+            label = "ANWIN FALL • THINKING"
         else:
-            label = "FREEFALL • WORKING"
+            label = "ANWIN FALL • WORKING"
         self.canvas.itemconfig(self._border_rect, outline=color)
         self.canvas.itemconfig(self._pill_bg, outline=color)
         self.canvas.itemconfig(self._pill_text, text=label, fill=color)
@@ -598,7 +600,7 @@ class FloatingHUD:
     def __init__(self, app: FreefallWindowsGUI) -> None:
         self.app = app
         self.win = tk.Toplevel(app.root)
-        self.win.title("Freefall HUD")
+        self.win.title("Anwin Fall HUD")
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.configure(bg=BORDER)
@@ -755,7 +757,7 @@ class CaptionBar:
     def __init__(self, app: FreefallWindowsGUI) -> None:
         self.app = app
         self.win = tk.Toplevel(app.root)
-        self.win.title("Freefall Live Captions")
+        self.win.title("Anwin Fall Live Captions")
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.configure(bg=self.TRANSPARENT_COLOR)
@@ -894,7 +896,7 @@ class FreefallWindowsGUI:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.is_admin = is_windows_admin()
-        self.root.title("Freefall for Windows [ADMIN]" if self.is_admin else "Freefall for Windows")
+        self.root.title("Anwin Fall [ADMIN]" if self.is_admin else "Anwin Fall")
         self.root.geometry("820x740")
         self.root.minsize(680, 580)
         self.root.configure(bg=BG)
@@ -999,7 +1001,7 @@ class FreefallWindowsGUI:
             )
         if self.mode_var.get() == "dry-run":
             self._emit(
-                "Tip: Mode is 'Dry-run (plan only)'. Select 'Drive (full control)' to let Freefall click and type.",
+                "Tip: Mode is 'Dry-run (plan only)'. Select 'Drive (full control)' to let Anwin Fall click and type.",
                 "warn",
             )
 
@@ -1038,7 +1040,7 @@ class FreefallWindowsGUI:
         # Header
         header = tk.Frame(self.root, bg=BG)
         header.pack(fill="x", padx=16, pady=(14, 6))
-        ttk.Label(header, text="Freefall", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="Anwin Fall", style="Title.TLabel").pack(side="left")
         if self.is_admin:
             tk.Label(
                 header,
@@ -1561,7 +1563,7 @@ class FreefallWindowsGUI:
 
     def _open_memory_dialog(self) -> None:
         win = tk.Toplevel(self.root)
-        win.title("Freefall Persistent Memory")
+        win.title("Anwin Fall Persistent Memory")
         win.geometry("540x360")
         win.configure(bg=BG)
         win.transient(self.root)
@@ -1569,7 +1571,7 @@ class FreefallWindowsGUI:
         pad = {"padx": 12, "pady": 8}
         ttk.Label(
             win,
-            text="Instructions & preferences Freefall ALWAYS remembers across restarts:",
+            text="Instructions & preferences Anwin Fall ALWAYS remembers across restarts:",
             style="Card.TLabel",
         ).pack(anchor="w", padx=12, pady=(10, 4))
 
@@ -1659,7 +1661,7 @@ class FreefallWindowsGUI:
         if not self.auto_approve_var.get():
             return
         admin_note = (
-            "\n\nWARNING: Freefall is currently running as ADMINISTRATOR — auto-approve increases the risk "
+            "\n\nWARNING: Anwin Fall is currently running as ADMINISTRATOR — auto-approve increases the risk "
             "from untrusted webpages or documents."
             if self.is_admin
             else ""
@@ -1682,7 +1684,7 @@ class FreefallWindowsGUI:
             return
         ok = messagebox.askyesno(
             "Allow Admin / System Tools?",
-            "This allows Freefall to request opening allowlisted Windows admin & settings tools "
+            "This allows Anwin Fall to request opening allowlisted Windows admin & settings tools "
             "(Services, Device Manager, Event Viewer, Disk Management, Firewall, Regedit, "
             "PowerShell, Command Prompt, Windows Terminal, and Control Panel applets).\n\n"
             "Every launch will STILL require your Yes/No confirmation popup (default No), "
@@ -1699,7 +1701,7 @@ class FreefallWindowsGUI:
             return
         ok = messagebox.askyesno(
             "Restart as Administrator?",
-            "Running Freefall as Administrator lets it control elevated Windows 11 apps "
+            "Running Anwin Fall as Administrator lets it control elevated Windows 11 apps "
             "(Task Manager, Settings, Regedit, Services, etc.) and makes Esc+Esc work on admin windows.\n\n"
             "SECURITY WARNING: Only use Admin Mode while actively changing system settings. "
             "Avoid browsing untrusted websites/emails in Admin Mode due to prompt-injection risk.\n\n"
@@ -2035,7 +2037,7 @@ class FreefallWindowsGUI:
         if mode == "drive" and not self.fake_var.get() and not self.drive_consent_given:
             ok = messagebox.askyesno(
                 "Enable Drive Mode?",
-                "Drive mode allows Freefall to move your mouse, click, and type real keyboard input.\n\n"
+                "Drive mode allows Anwin Fall to move your mouse, click, and type real keyboard input.\n\n"
                 "You can press Esc twice at any time to stop everything immediately.\n\n"
                 "Do you want to allow Drive mode for this session?",
                 icon="warning",

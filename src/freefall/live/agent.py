@@ -33,7 +33,7 @@ from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .resolve import Found, Resolver
 
-LIVE_PROMPT = f"""You are Freefall, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+LIVE_PROMPT = f"""You are Anwin Fall, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep replies short and natural (never read out pixel coordinates).
 ALWAYS give proactive spoken updates: say one short phrase when starting work, a brief update if a multi-step task is still running, and immediately announce when it succeeds or fails — never go silent after calling a tool and wait for the user to ask again.
@@ -42,7 +42,7 @@ CONTINUITY & HONESTY RULES (CRITICAL):
 - CHROME / BROWSER TABS: NEVER click around y=40 (that is the address bar, NOT the tab strip!). To switch to an ALREADY-OPENED tab (e.g. Gmail, YouTube, Dashboard, Login), ALWAYS call app_control(action="switch_tab", app="<keyword or 1..9 or next/prev>"). To bring an already-open Chrome window to the front, call app_control(action="focus", app="chrome"). Prefer switch_tab over opening a duplicate tab!
 - NEVER claim a file is saved, opened, or closed unless the tool returned ok=true with verified confirmation.
 - To save a Word document, ALWAYS call app_control(action="save", app="word", filename="...", folder="desktop") instead of pressing ctrl+s + enter blindly!
-- PERSISTENT MEMORY: Whenever the user gives a lasting instruction, preference, language choice (e.g., "always speak in Malayalam"), workflow rule (e.g., "always tell me when a step finishes"), name, or default folder/style — OR says "remember this" / "don't forget" — IMMEDIATELY call remember(op="save", text="...") so it persists even after Freefall is closed and relaunched! Always follow every remembered instruction listed below.
+- PERSISTENT MEMORY: Whenever the user gives a lasting instruction, preference, language choice (e.g., "always speak in Malayalam"), workflow rule (e.g., "always tell me when a step finishes"), name, or default folder/style — OR says "remember this" / "don't forget" — IMMEDIATELY call remember(op="save", text="...") so it persists even after Anwin Fall is closed and relaunched! Always follow every remembered instruction listed below.
 
 Tools:
 - remember(op, text): persistent cross-session memory! op "save" saves an instruction/preference permanently to disk, "forget" removes matching ones, "list" returns all saved instructions. Never save passwords/secrets/keys.
@@ -56,12 +56,12 @@ Tools:
     action "minimize" | "maximize" | "restore" (app "current"|"all"|"word"|"chrome"|"explorer"|window_title) -> minimizes/maximizes/restores windows via native Win32 API (NEVER use press win+down / press win+m!).
     action "minimize_all" (app "all") -> minimizes all open windows to show the desktop.
 - draft(instructions, new_document): BEST way to draft/write/compose ANY document, legal affidavit, letter, notice, email, report, or essay in Microsoft Word! Calls a full-accuracy Gemini writing model (not the small live voice model) and inserts the complete formatted text straight into Word in one step. ALWAYS prefer draft(...) over typing long text line by line!
-- act(lines): run Freefall command lines in order, one per item:
+- act(lines): run Anwin Fall command lines in order, one per item:
     open "app"         (fast app/URL launch: "word", "excel", "powerpoint", "outlook", "onenote", "notepad", "chrome", "edge", "firefox", "brave", "vscode", "calculator", "paint", "explorer", "settings", "task manager", "downloads", "documents", "https://youtube.com")
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
   Prefer app_control / open "app" over pressing Win/Win+R to launch apps or websites.
-  @"target" is a short, specific description of a visible element ("search field", "Search button", "second result", "Chrome profile Anwin"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates unless you just got a miss.
+  @"target" is a short, specific description of a visible element ("search field", "Search button", "second result", "Chrome profile Anwin"); Anwin Fall locates it. A ref from find (@t1) also works. Never write pixel coordinates unless you just got a miss.
   If a click misses, use find("element description") first to confirm where it is, or tell the user clearly instead of guessing blindly.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
@@ -87,7 +87,7 @@ HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 TOOLS = [
     ToolSpec(
         "act",
-        'Run Freefall command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
+        'Run Anwin Fall command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
         {
             "type": "object",
             "properties": {
@@ -199,7 +199,7 @@ WINDOWS_TOOLS = [
     ),
     ToolSpec(
         "remember",
-        "Save, forget, or list persistent user instructions and preferences (language, name, workflow rules, default folders, drafting style) that survive closing and relaunching Freefall.",
+        "Save, forget, or list persistent user instructions and preferences (language, name, workflow rules, default folders, drafting style) that survive closing and relaunching Anwin Fall.",
         {
             "type": "object",
             "properties": {
@@ -1024,7 +1024,7 @@ class LiveAgent:
             await asyncio.gather(job, return_exceptions=True)
         d = self.s.describe(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
-        await self.backend.send_text(f"[Freefall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+        await self.backend.send_text(f"[Anwin Fall note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
 
     # ----------------------------------------------------------------- report
     def summary(self) -> dict[str, Any]:

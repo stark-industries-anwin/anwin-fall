@@ -59,4 +59,4 @@ $hash = (Get-FileHash -Algorithm SHA256 -Path $destExe).Hash.ToLowerInvariant()
 
 Write-Host "`nSUCCESS! Built and copied hardened binary to: $destExe" -ForegroundColor Green
 Write-Host "SHA-256: $hash" -ForegroundColor Gray
-Write-Host "You can now double-click 'Launch Freefall GUI.cmd' to start Freefall!" -ForegroundColor Green
+Write-Host "You can now double-click 'Launch Anwin Fall GUI.cmd' to start Anwin Fall!" -ForegroundColor Green

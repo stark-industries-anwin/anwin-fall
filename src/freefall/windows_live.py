@@ -787,7 +787,7 @@ class WindowsLiveClient:
                 self.on_log(f"Live error ({d.get('code', 'err')}): {d.get('message', '')}", "err")
             elif etype == "confirm.request":
                 cid = d.get("confirm_id", "")
-                desc = d.get("summary") or d.get("line") or "Approve Freefall action?"
+                desc = d.get("summary") or d.get("line") or "Approve Anwin Fall action?"
                 forced = bool(d.get("force", False))
                 low_desc = desc.lower()
                 is_close_only = (not forced) and any(
@@ -798,7 +798,7 @@ class WindowsLiveClient:
                     await ws.send(_env_make(self._session_id, "confirm.reply", {"confirm_id": cid, "approved": True}))
                     continue
                 prev_hwnd = ctypes.windll.user32.GetForegroundWindow() if sys.platform == "win32" else 0
-                approved = await asyncio.to_thread(win32_confirm_dialog, "Freefall Live — Confirm Action", desc)
+                approved = await asyncio.to_thread(win32_confirm_dialog, "Anwin Fall Live — Confirm Action", desc)
                 self.on_log(f"confirm {'YES' if approved else 'NO'}: {desc}", "warn")
                 if approved and sys.platform == "win32" and prev_hwnd:
                     # Restore focus to the app the user was working in before the popup appeared.
@@ -853,7 +853,7 @@ class WindowsLiveClient:
             if isinstance(raw_keys, str):
                 raw_keys = [k.strip() for k in raw_keys.split("+")]
             if _would_close_self(cmd.verb, raw_keys):
-                return False, "refused: blocked close shortcut aimed at Freefall itself"
+                return False, "refused: blocked close shortcut aimed at Anwin Fall itself"
         assert self._executor is not None
         res = await self._executor.execute(cmd, self._last_frame)
         if res.error:

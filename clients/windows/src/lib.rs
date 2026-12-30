@@ -51,9 +51,9 @@ pub fn disclosure(a: &Args) -> String {
         None => "your full screen (display 1)".into(),
     };
     format!(
-        "Freefall is sharing {what} with the brain at {} until this run ends. \
+        "Anwin Fall is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
-         Esc twice may not reach Freefall while a window running as administrator has focus; \
+         Esc twice may not reach Anwin Fall while a window running as administrator has focus; \
          click another window first, or close this terminal to stop.",
         a.brain
     )
@@ -140,16 +140,16 @@ fn confirm_dialog(summary: &str, force: bool) -> bool {
     use windows::core::PCWSTR;
 
     let title = if force {
-        "Freefall — Critical Action Confirmation"
+        "Anwin Fall — Critical Action Confirmation"
     } else {
-        "Freefall — Confirm Action"
+        "Anwin Fall — Confirm Action"
     };
     let body = if force {
         format!(
-            "CRITICAL ACTION (always requires confirmation):\n\n{summary}\n\nAllow Freefall to perform this action?"
+            "CRITICAL ACTION (always requires confirmation):\n\n{summary}\n\nAllow Anwin Fall to perform this action?"
         )
     } else {
-        format!("Allow Freefall to perform this action?\n\n{summary}")
+        format!("Allow Anwin Fall to perform this action?\n\n{summary}")
     };
     let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     let body_w: Vec<u16> = body.encode_utf16().chain(std::iter::once(0)).collect();

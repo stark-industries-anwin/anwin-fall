@@ -1,47 +1,39 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/freefall-logo-light.png">
-    <img src="assets/freefall-logo-light.png" alt="Freefall" width="320">
-  </picture>
-</h1>
+<h1 align="center">Anwin Fall</h1>
 
 <p align="center">
-  <a href="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml"><img src="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/stark-industries-anwin/anwin-fall/actions/workflows/ci.yml"><img src="https://github.com/stark-industries-anwin/anwin-fall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
-  <img src="https://img.shields.io/badge/Windows-preview-0078D4" alt="Windows preview">
   <img src="https://img.shields.io/badge/Linux-preview-555555" alt="Linux preview">
 </p>
 
-<p align="center"><b>The #1 open-source alternative to OpenAI Skydive. Talk, it clicks.</b></p>
+<p align="center"><b>Anwin Fall — Hardened Windows 11 voice &amp; screen automation assistant. Talk, it clicks.</b></p>
 
 <p align="center">
-  <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want, and the Freefall companion flies to the right spot on screen and does it." width="420">
+  <img src="assets/freefall-hook-talk-small.gif" alt="Anwin Fall in motion: you say what you want, and it acts on screen." width="420">
 </p>
 
-Freefall is a voice and screen agent for Mac, Windows and Linux (Windows and Linux in preview) that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
+Anwin Fall is a Windows 11–focused voice and screen agent (built under the MIT license from [`walidboulanouar/freefall`](https://github.com/walidboulanouar/freefall)) that works with Google Gemini Live, OpenAI, Anthropic, OpenRouter, or local models.
 
 ---
 
-## 🪟 Windows Edition — Quick Start & How to Run
+## 🪟 Anwin Fall for Windows 11 — Quick Start & How to Run
 
-> **Forked from [`walidboulanouar/freefall`](https://github.com/walidboulanouar/freefall)** — This fork adds a **Windows Desktop GUI (`windows_gui.py`)**, **Drive Mode consent**, **`open_app`**, **`Ctrl+Space` Push-to-Talk**, **Floating HUD**, **Win32 Click-Through Overlay**, **Gemini Thinking Effort**, **Password-Field Redaction**, and a **prebuilt `bin/freefall-windows.exe`**.  
-> 🎥 **Live Windows Setup & Demo Video:** [https://youtu.be/uavgdLdABY4](https://youtu.be/uavgdLdABY4)  
-> 🛠️ **Feel free to update the code!** Fork it, experiment, improve Windows compatibility, and share how much % works on your PC.
+> **Highlights:** **Anwin Fall Desktop GUI (`windows_gui.py`)**, **Gemini Live bidirectional voice mode**, **`Ctrl+Space` toggle wake-up mic**, **DPAPI-encrypted API key & persistent settings**, **Word COM drafting & Chrome tab tools**, **Persistent memory**, **Floating HUD & captions**, **Opt-in Administrator Mode**, and **hardened allowlisted app launching**.
 
 ### 1. Prerequisites
-- **Windows 10 / 11 (64-bit)**
+- **Windows 11 (64-bit)**
 - **Python 3.12+** (make sure **"Add python.exe to PATH"** is checked during install)
 - **Git** (`winget install --id Git.Git -e --source winget`)
-- *(Optional — only if you want to modify/rebuild the Rust client)*: **Rust (`rustup`)** + **Visual Studio 2022 Build Tools (C++ workload)**. Prebuilt `bin\freefall-windows.exe` is already included!
+- *(Optional — only if you want to modify/rebuild the Rust client)*: **Rust (`rustup`)** + **Visual Studio 2022 Build Tools (C++ workload)**.
 
 ### 2. Clone & Install Dependencies
 Open **PowerShell** or **Command Prompt** and run:
 
 ```powershell
-git clone https://github.com/Sivasankar-coder/freefall.git
-cd freefall
+git clone https://github.com/stark-industries-anwin/anwin-fall.git
+cd anwin-fall
 pip install -e ".[voice]"
 ```
 
@@ -50,13 +42,13 @@ pip install -e ".[voice]"
 pip install -e ".[voice,local-stt]"
 ```
 
-### 3. Run the Freefall Windows App
-1. **Double-click `Launch Freefall GUI.cmd`** (or run `python -m freefall.windows_gui` in your terminal).
-2. Inside the **Freefall for Windows** GUI:
-   - **Brain / Model Provider:** Select a **Gemini** model (e.g., `gemini:gemini-3.5-flash-lite` or `gemini:gemini-3.8-flash`) for fast cloud execution, or **Ollama** for local models.
-   - **API Key:** Paste your **Google AI Studio API Key** (session-only, never saved to disk).
-   - **Voice STT:** Select **Gemini** (supports Tamil + English) or an offline model via **Speech Models**.
-   - **Voice Mode:** Keep **Push-to-Talk (`Ctrl+Space`)**.
+### 3. Run Anwin Fall
+1. **Double-click `Launch Anwin Fall GUI.cmd`** (or `Launch Anwin Fall GUI (Admin).cmd` for UAC Administrator Mode, or run `python -m freefall.windows_gui`).
+2. Inside **Anwin Fall**:
+   - **Brain / Model Provider:** Select a **Gemini** model (e.g., `gemini:gemini-3.8-flash`) or **Ollama** for local models.
+   - **API Key:** Paste your **Google AI Studio API Key** (saved encrypted via Windows DPAPI when **Remember key (DPAPI)** is checked).
+   - **Voice STT:** Select **Gemini** or an offline model via **Models**.
+   - **Voice Mode:** Use **Toggle Listen (`Ctrl+Space`)** or **Gemini Live**.
    - **Mode:** Select **`drive`** (full mouse & keyboard control) — or test safely with `dry-run` / `guide` first.
 3. Click **Start Brain**, then click the **Voice** button to turn Voice ON.
 4. **Hold `Ctrl+Space`** from any window, speak your command (e.g., *"Open Edge and open YouTube"*), and **release `Ctrl+Space`** to execute!
