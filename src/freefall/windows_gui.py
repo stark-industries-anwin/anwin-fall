@@ -902,6 +902,13 @@ class FreefallWindowsGUI:
         self.root.configure(bg=BG)
 
         self.repo_root = Path(__file__).resolve().parents[2]
+        if sys.platform == "win32":
+            icon_path = self.repo_root / "assets" / "anwin-fall.ico"
+            if icon_path.is_file():
+                try:
+                    self.root.iconbitmap(default=str(icon_path))
+                except Exception:
+                    pass  # Window icon is cosmetic; keep default Tk icon if loading fails.
         self.settings_store = GuiSettingsStore()
         saved = self.settings_store.load_settings()
 

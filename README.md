@@ -11,7 +11,7 @@
 <p align="center"><b>Anwin Fall — Hardened Windows 11 voice &amp; screen automation assistant. Talk, it clicks.</b></p>
 
 <p align="center">
-  <img src="assets/freefall-hook-talk-small.gif" alt="Anwin Fall in motion: you say what you want, and it acts on screen." width="420">
+  <img src="assets/anwin-fall-banner.jpg" alt="Anwin Fall — Windows 11 Voice & Screen Assistant" width="640">
 </p>
 
 Anwin Fall is a Windows 11–focused voice and screen agent (built under the MIT license from [`walidboulanouar/freefall`](https://github.com/walidboulanouar/freefall)) that works with Google Gemini Live, OpenAI, Anthropic, OpenRouter, or local models.
