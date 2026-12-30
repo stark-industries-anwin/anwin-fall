@@ -25,16 +25,6 @@ _WINWORD_PATHS = (
     r"C:\Program Files (x86)\Microsoft Office\root\Office16\WINWORD.EXE",
 )
 
-_EXCEL_PATHS = (
-    r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE",
-    r"C:\Program Files (x86)\Microsoft Office\root\Office16\EXCEL.EXE",
-)
-
-_PPT_PATHS = (
-    r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE",
-    r"C:\Program Files (x86)\Microsoft Office\root\Office16\POWERPNT.EXE",
-)
-
 _CLOSE_EXE_MAP: dict[str, tuple[str, ...]] = {
     "word": ("winword.exe",),
     "microsoft word": ("winword.exe",),
@@ -109,7 +99,7 @@ def _bring_hwnd_front(hwnd: int) -> None:
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE if minimized
         user32.SetForegroundWindow(hwnd)
     except Exception:
-        pass
+        pass  # Foreground change may be blocked by Windows focus-stealing rules.
 
 
 def open_word_blank() -> tuple[bool, str]:
@@ -126,7 +116,7 @@ def open_word_blank() -> tuple[bool, str]:
                 word.Activate()
                 word.WindowState = 1  # wdWindowStateMaximize
             except Exception:
-                pass
+                pass  # Maximize is cosmetic; Word is already open.
             return True, "opened blank Word document"
         finally:
             pythoncom.CoUninitialize()
@@ -211,7 +201,7 @@ def insert_draft_into_word(text: str, *, new_document: bool = True) -> tuple[boo
             word.Activate()
             word.WindowState = 1  # maximize
         except Exception:
-            pass
+            pass  # Maximize is cosmetic; draft is already inserted.
         return True, f"inserted {len(cleaned)} characters ({len(lines)} lines) into Word"
     except Exception as exc:
         # Fallback: copy to clipboard and open blank Word if COM insertion failed.
@@ -273,7 +263,7 @@ def save_word_document(filename: str = "", folder: str = "desktop") -> tuple[boo
         try:
             current_full = str(doc.FullName)
         except Exception:
-            pass
+            pass  # Unsaved documents may raise when reading FullName.
         if target.exists() and current_full.lower() != str(target).lower():
             stem = target.stem
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -309,7 +299,7 @@ def close_word(*, discard_unsaved: bool = False) -> tuple[bool, str]:
             word.Quit(SaveChanges=0)
             closed_via_com = True
     except Exception:
-        pass
+        pass  # Fall back to WM_CLOSE if Word COM is unavailable.
     finally:
         pythoncom.CoUninitialize()
 
@@ -384,7 +374,7 @@ def find_folder_or_file(query: str, *, folders_only: bool = False) -> Path | Non
             if not folders_only and raw_path.suffix.lower() not in _BLOCKED_FILE_EXTS:
                 return raw_path
     except OSError:
-        pass
+        pass  # Skip unreadable filesystem paths during folder search.
 
     q_tokens = set(q.split())
     best_score = 0

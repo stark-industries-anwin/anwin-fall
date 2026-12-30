@@ -821,7 +821,7 @@ class CaptionBar:
                     hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
                 )
             except Exception:
-                pass
+                pass  # Optional extended window style may be unavailable on older Tk hosts.
 
         self.canvas.bind("<ButtonPress-1>", self._start_drag)
         self.canvas.bind("<B1-Motion>", self._do_drag)
@@ -887,7 +887,7 @@ class CaptionBar:
         try:
             self.win.destroy()
         except Exception:
-            pass
+            pass  # Window may already be destroyed during shutdown.
 
 
 class FreefallWindowsGUI:
@@ -931,7 +931,7 @@ class FreefallWindowsGUI:
                 free_port = find_free_loopback_port(init_port)
                 initial_url = f"ws://127.0.0.1:{free_port}/v1/session"
         except Exception:
-            pass
+            pass  # Keep configured URL if probing a free port fails.
         self.url_var = tk.StringVar(value=initial_url)
         self.provider_var = tk.StringVar(value=saved["provider"])
         self.thinking_var = tk.StringVar(value=saved["thinking"])
@@ -1365,7 +1365,7 @@ class FreefallWindowsGUI:
             if key and len(key) >= 8:
                 out = out.replace(key, "[REDACTED]")
         except Exception:
-            pass
+            pass  # Log redaction must not break logging.
         out = re.sub(r"AIza[0-9A-Za-z_\-]{12,}", "[REDACTED]", out)
         out = re.sub(r"\bsk-[0-9A-Za-z_\-]{12,}", "[REDACTED]", out)
         return out
@@ -1401,7 +1401,7 @@ class FreefallWindowsGUI:
                 with log_path.open("a", encoding="utf-8") as fh:
                     fh.write(f"[{ts}] [{tag or 'out'}] {safe_line}\n")
             except OSError:
-                pass
+                pass  # Log file writes are best-effort.
         self.root.after(20, self._drain_queues)
 
     def _sync_rt_cfg(self) -> None:
@@ -1477,7 +1477,7 @@ class FreefallWindowsGUI:
             try:
                 self.root.after_cancel(self._pending_save_id)
             except Exception:
-                pass
+                pass  # Pending timer may already have fired or been cancelled.
         self._pending_save_id = self.root.after(450, self._flush_scheduled_save)
 
     def _flush_scheduled_save(self) -> None:
@@ -1653,7 +1653,7 @@ class FreefallWindowsGUI:
             try:
                 self.root.bind_all(seq, lambda _e: "break")
             except Exception:
-                pass
+                pass  # Platform Tk build may reject optional hotkey sequence.
 
     def _on_auto_approve_toggle(self) -> None:
         if not self.auto_approve_var.get():
@@ -1741,7 +1741,7 @@ class FreefallWindowsGUI:
                     winsound.Beep(660, 70)
                     winsound.Beep(440, 90)
             except Exception:
-                pass
+                pass  # Audio chimes are optional.
 
         threading.Thread(target=beep, daemon=True).start()
 
@@ -1860,7 +1860,7 @@ class FreefallWindowsGUI:
             return True
         if os.environ.get(env_name, "").strip():
             return True
-        if api_key and stt_vendor != provider_vendor:
+        if api_key:
             msg = (
                 f"Voice STT is set to {stt_spec}, but your Model/Provider is '{provider_vendor}'. "
                 f"Switch Voice STT to '{provider_vendor}:...' (or a local model like parakeet:v3), "
@@ -2197,7 +2197,7 @@ class FreefallWindowsGUI:
             self._emit(f"Failed to run client: {exc}", "err")
         finally:
             self.client_proc = None
-            self._post_ui(lambda: self._on_task_finished(code, said_lines, error_lines, stopped_by_esc))
+        self._post_ui(lambda: self._on_task_finished(code, said_lines, error_lines, stopped_by_esc))
 
     def _should_audit_continue(
         self,
@@ -2726,7 +2726,7 @@ class FreefallWindowsGUI:
             try:
                 self.root.after_cancel(self._pending_save_id)
             except Exception:
-                pass
+                pass  # Pending timer may already have fired during shutdown.
             self._pending_save_id = None
         self._save_settings(save_key=True)
         self._hotkey_stop.set()

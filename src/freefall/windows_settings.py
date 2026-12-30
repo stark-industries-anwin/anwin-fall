@@ -229,13 +229,30 @@ def dpapi_unprotect(ciphertext: bytes) -> bytes:
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass  # Best-effort cleanup after a failed write.
+        raise
     if sys.platform != "win32":
         try:
             os.chmod(tmp, 0o600)
         except OSError:
-            pass
+            pass  # Filesystems without POSIX chmod still rely on per-user config dir.
     os.replace(tmp, path)
+
+
+def _atomic_write_dpapi_blob(path: Path, ciphertext: bytes) -> None:
+    """Atomically persist DPAPI-encrypted bytes (never called with plaintext)."""
+    if not ciphertext:
+        raise ValueError("refusing to write empty encrypted key blob")
+    _atomic_write_bytes(path, ciphertext)
 
 
 class GuiSettingsStore:
@@ -301,8 +318,11 @@ class GuiSettingsStore:
             return False
         if not self._secure_available:
             return False
-        ciphertext = self._protect(key.encode("utf-8"))
-        _atomic_write_bytes(self.key_path, ciphertext)
+        raw = key.encode("utf-8")
+        ciphertext = self._protect(raw)
+        if ciphertext == raw:
+            raise ValueError("refusing to store unencrypted API key")
+        _atomic_write_dpapi_blob(self.key_path, ciphertext)
         return True
 
     def delete_api_key(self) -> bool:
@@ -312,5 +332,5 @@ class GuiSettingsStore:
                 self.key_path.unlink()
                 return True
         except OSError:
-            pass
+            pass  # Missing or locked file is treated as already removed.
         return False

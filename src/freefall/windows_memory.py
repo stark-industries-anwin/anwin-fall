@@ -74,7 +74,7 @@ class LearnedMemory:
                 notes = [str(n).strip() for n in (raw.get("notes") or []) if isinstance(n, str) and n.strip()]
                 return {"version": 1, "notes": notes, "recipes": recipes}
         except Exception:
-            pass
+            pass  # Corrupt memory file falls back to empty store.
         return {"version": 1, "notes": [], "recipes": []}
 
     def save_data(self, notes: list[str], recipes: list[dict[str, Any]]) -> None:
@@ -136,7 +136,7 @@ class LearnedMemory:
             if self.path.exists():
                 self.path.unlink()
         except OSError:
-            pass
+            pass  # Missing file is already cleared.
 
     def record(self, intent: str, lines: list[str]) -> bool:
         """Store or reinforce a verified successful command sequence."""

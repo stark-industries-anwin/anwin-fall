@@ -442,7 +442,7 @@ class WindowsLiveClient:
                 try:
                     self._executor.release_all()
                 except Exception:
-                    pass
+                    pass  # Best-effort key/button release on disconnect.
             if self.on_closed:
                 self.on_closed()
 
@@ -561,7 +561,7 @@ class WindowsLiveClient:
                     try:
                         await ws.send(_env_make(self._session_id, "computer.input.nack", {"scope": "escape"}))
                     except Exception:
-                        pass
+                        pass  # Socket may already be closing during escape stop.
                     self._stop.set()
                     return
                 last_press = now
@@ -661,7 +661,7 @@ class WindowsLiveClient:
             try:
                 loop.call_soon_threadsafe(q.put_nowait, raw)
             except Exception:
-                pass
+                pass  # Event loop may be shutting down while mic callback drains.
 
         self.on_log(
             f"Live mic streaming started ({capture_rate} Hz -> {IN_RATE} Hz mono, server-side Gemini VAD).",
@@ -830,7 +830,7 @@ class WindowsLiveClient:
                 l, t, w, h = self._capture_dims
                 await self._send_frame_once(ws, l, t, w, h, None)
             except Exception:
-                pass
+                pass  # Post-action screenshot refresh is best-effort.
         if batch_all_ok and self._pending_batch_ok and self._last_user_text and self._pending_batch_lines:
             if self.cfg.mode == "drive":
                 if self._memory.record(self._last_user_text, self._pending_batch_lines):
