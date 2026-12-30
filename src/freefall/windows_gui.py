@@ -93,16 +93,52 @@ PROVIDER_KEY_ENV = {
     "deepseek": "DEEPSEEK_API_KEY",
 }
 
-BG = "#111318"
-CARD = "#1a1d26"
-BORDER = "#2a2f3d"
-TEXT = "#eef1f6"
-MUTED = "#94a0b8"
-ACCENT = "#4f8cff"
-ACCENT_HOVER = "#6b9fff"
-DANGER = "#e55353"
-OK = "#3fb950"
-WARN = "#d29922"
+BG = "#0a0e17"
+CARD = "#111827"
+SURFACE_ALT = "#0d1320"
+CARD_HOVER = "#172033"
+BORDER = "#1e293b"
+BORDER_FOCUS = "#38bdf8"
+TEXT = "#f1f5f9"
+MUTED = "#94a3b8"
+SUBTLE = "#64748b"
+ACCENT = "#2563eb"
+ACCENT_HOVER = "#3b82f6"
+CYAN = "#38bdf8"
+DANGER = "#ef4444"
+DANGER_HOVER = "#f87171"
+OK = "#22c55e"
+WARN = "#f59e0b"
+SAY = "#7dd3fc"
+
+
+def _make_card(
+    parent: tk.Widget,
+    *,
+    padx: int = 14,
+    pady: int = 12,
+    bg: str = CARD,
+    border: str = BORDER,
+) -> tuple[tk.Frame, tk.Frame]:
+    """Create a crisp 1px-bordered card frame and return (outer, inner)."""
+    outer = tk.Frame(parent, bg=border, bd=0, highlightthickness=0)
+    inner = tk.Frame(outer, bg=bg, padx=padx, pady=pady, bd=0, highlightthickness=0)
+    inner.pack(fill="both", expand=True, padx=1, pady=1)
+    return outer, inner
+
+
+def _load_logo_photo(repo_root: Path, size: int = 34):
+    """Load assets/anwin-fall.ico as a PhotoImage via Pillow, or return None gracefully."""
+    icon_path = repo_root / "assets" / "anwin-fall.ico"
+    if not icon_path.is_file():
+        return None
+    try:
+        from PIL import Image, ImageTk
+
+        img = Image.open(icon_path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        return ImageTk.PhotoImage(img)
+    except Exception:
+        return None  # Logo image is optional; fall back to crisp text emblem if Pillow is absent.
 
 
 def find_client_exe(repo_root: Path) -> Path | None:
@@ -349,7 +385,7 @@ class ScreenOverlay:
                     style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                 )
             except Exception:
-                pass
+                pass  # Optional click-through extended style may be unavailable on older Tk hosts.
         self.win.withdraw()
 
     def set_enabled(self, enabled: bool) -> None:
@@ -397,7 +433,7 @@ class ScreenOverlay:
         try:
             self.win.destroy()
         except Exception:
-            pass
+            pass  # Overlay window may already be destroyed during shutdown.
 
 
 class SpeechModelsDialog:
@@ -406,49 +442,74 @@ class SpeechModelsDialog:
     def __init__(self, app: FreefallWindowsGUI) -> None:
         self.app = app
         self.win = tk.Toplevel(app.root)
-        self.win.title("On-Device Speech Models")
-        self.win.geometry("560x360")
+        self.win.title("Anwin Fall — On-Device Speech Models")
+        self.win.geometry("600x390")
         self.win.configure(bg=BG)
         self.win.transient(app.root)
         self.win.grab_set()
+        enable_dark_titlebar(self.win)
         self._busy = False
         self._rows: dict[str, tuple[tk.Label, ttk.Button, ttk.Button, ttk.Button]] = {}
 
-        ttk.Label(self.win, text="On-Device Speech Models (Offline, No API Key)", font=("Segoe UI", 12, "bold")).pack(
-            anchor="w", padx=16, pady=(14, 4)
-        )
-        ttk.Label(
-            self.win,
-            text="Runs locally on CPU via onnx-asr + onnxruntime.",
-            foreground=MUTED,
-            background=BG,
-        ).pack(anchor="w", padx=16, pady=(0, 10))
+        hdr = tk.Frame(self.win, bg=BG, padx=18, pady=12)
+        hdr.pack(fill="x")
+        tk.Frame(hdr, bg=CYAN, width=3, height=34).pack(side="left", padx=(0, 10))
+        hdr_txt = tk.Frame(hdr, bg=BG)
+        hdr_txt.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            hdr_txt,
+            text="On-Device Speech Models",
+            bg=BG,
+            fg=TEXT,
+            font=("Segoe UI", 13, "bold"),
+            anchor="w",
+        ).pack(anchor="w")
+        tk.Label(
+            hdr_txt,
+            text="Offline CPU transcription via onnx-asr + onnxruntime (no API key needed)",
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).pack(anchor="w")
 
-        card = ttk.Frame(self.win, style="Card.TFrame", padding=12)
-        card.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        tk.Frame(self.win, bg=BORDER, height=1).pack(fill="x")
 
-        for spec, desc in LOCAL_SPEECH_MODELS:
-            row = ttk.Frame(card, style="Card.TFrame")
-            row.pack(fill="x", pady=5)
-            info = ttk.Frame(row, style="Card.TFrame")
+        card_outer, card = _make_card(self.win, padx=14, pady=10)
+        card_outer.pack(fill="both", expand=True, padx=18, pady=14)
+
+        for idx, (spec, desc) in enumerate(LOCAL_SPEECH_MODELS):
+            if idx > 0:
+                tk.Frame(card, bg=BORDER, height=1).pack(fill="x", pady=4)
+            row = tk.Frame(card, bg=CARD, pady=4)
+            row.pack(fill="x")
+            info = tk.Frame(row, bg=CARD)
             info.pack(side="left", fill="x", expand=True)
-            ttk.Label(info, text=spec, style="Card.TLabel", font=("Consolas", 10, "bold")).pack(anchor="w")
-            ttk.Label(info, text=desc, style="Muted.TLabel").pack(anchor="w")
+            tk.Label(info, text=spec, bg=CARD, fg=TEXT, font=("Consolas", 10, "bold"), anchor="w").pack(anchor="w")
+            tk.Label(info, text=desc, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w").pack(anchor="w")
 
-            status = tk.Label(row, text="...", bg=CARD, fg=MUTED, font=("Segoe UI", 9, "bold"), width=8)
-            status.pack(side="left", padx=(6, 8))
+            status = tk.Label(
+                row,
+                text="...",
+                bg=SURFACE_ALT,
+                fg=MUTED,
+                font=("Segoe UI", 8, "bold"),
+                width=9,
+                pady=3,
+            )
+            status.pack(side="left", padx=(8, 10))
             use_btn = ttk.Button(row, text="Use", style="Ghost.TButton", command=lambda s=spec: self._use(s))
-            use_btn.pack(side="left", padx=(0, 4))
+            use_btn.pack(side="left", padx=(0, 5))
             inst_btn = ttk.Button(row, text="Install", style="Primary.TButton", command=lambda s=spec: self._install(s))
-            inst_btn.pack(side="left", padx=(0, 4))
+            inst_btn.pack(side="left", padx=(0, 5))
             rem_btn = ttk.Button(row, text="Remove", style="Danger.TButton", command=lambda s=spec: self._remove(s))
             rem_btn.pack(side="left")
             self._rows[spec] = (status, use_btn, inst_btn, rem_btn)
 
-        bottom = tk.Frame(self.win, bg=BG)
-        bottom.pack(fill="x", padx=16, pady=(0, 12))
-        self.progress = ttk.Progressbar(bottom, mode="determinate", maximum=100)
-        self.progress.pack(fill="x", pady=(0, 4))
+        bottom = tk.Frame(self.win, bg=BG, padx=18, pady=12)
+        bottom.pack(fill="x")
+        self.progress = ttk.Progressbar(bottom, mode="determinate", maximum=100, style="Studio.Horizontal.TProgressbar")
+        self.progress.pack(fill="x", pady=(0, 8))
         self.msg = tk.Label(bottom, text="Checking installed models...", bg=BG, fg=MUTED, font=("Segoe UI", 9))
         self.msg.pack(side="left")
         ttk.Button(bottom, text="Refresh", style="Ghost.TButton", command=self.refresh).pack(side="right")
@@ -539,7 +600,7 @@ class SpeechModelsDialog:
                                 self.win.after(0, lambda p=pct: self.progress.configure(value=p))
                                 self.win.after(0, lambda p=pct: self._set_msg(f"Downloading {spec}: {p:.0f}%", ACCENT))
                             except ValueError:
-                                pass
+                                pass  # Ignore malformed progress lines from CLI output.
                         elif line == "ready":
                             ok = True
                         elif line.startswith("error "):
@@ -595,7 +656,7 @@ class SpeechModelsDialog:
 
 
 class FloatingHUD:
-    """Always-on-top draggable floating Freefall pill showing live state and quick controls."""
+    """Always-on-top draggable floating Anwin Fall pill showing live state and quick controls."""
 
     def __init__(self, app: FreefallWindowsGUI) -> None:
         self.app = app
@@ -603,21 +664,22 @@ class FloatingHUD:
         self.win.title("Anwin Fall HUD")
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
-        self.win.configure(bg=BORDER)
+        self.win.configure(bg=BORDER_FOCUS)
 
         sw = self.win.winfo_screenwidth()
-        self.win.geometry(f"+{max(20, sw - 410)}+24")
+        self.win.geometry(f"+{max(20, sw - 430)}+24")
 
         self._drag_x = 0
         self._drag_y = 0
 
-        inner = tk.Frame(self.win, bg=CARD, padx=10, pady=7)
+        inner = tk.Frame(self.win, bg=CARD, padx=11, pady=7)
         inner.pack(padx=1, pady=1)
 
-        # Status dot + label (draggable handle)
-        self.dot = tk.Canvas(inner, width=11, height=11, bg=CARD, highlightthickness=0)
+        # Tiny brand accent bar + status dot + label (draggable handle)
+        tk.Frame(inner, bg=CYAN, width=2, height=18).pack(side="left", padx=(0, 8))
+        self.dot = tk.Canvas(inner, width=10, height=10, bg=CARD, highlightthickness=0)
         self.dot.pack(side="left", padx=(0, 6))
-        self.dot_id = self.dot.create_oval(1, 1, 10, 10, fill=MUTED, outline="")
+        self.dot_id = self.dot.create_oval(1, 1, 9, 9, fill=MUTED, outline="")
 
         self.state_label = tk.Label(
             inner,
@@ -625,27 +687,27 @@ class FloatingHUD:
             bg=CARD,
             fg=TEXT,
             font=("Segoe UI", 9, "bold"),
-            width=13,
+            width=12,
             anchor="w",
         )
         self.state_label.pack(side="left", padx=(0, 8))
 
-        # Quick controls: Mute/Unmute (mic), Start/Stop, Show GUI
+        # Quick controls: Mute/Unmute (mic), Start/Stop, Show GUI, Captions
         btn_style = dict(
             relief="flat",
             bd=0,
             font=("Segoe UI", 8, "bold"),
             cursor="hand2",
-            padx=8,
-            pady=3,
+            padx=9,
+            pady=4,
             takefocus=0,
         )
         self.mic_btn = tk.Button(
             inner,
             text="Muted",
-            bg="#2b3142",
+            bg=CARD_HOVER,
             fg=TEXT,
-            activebackground="#3b435a",
+            activebackground="#23304a",
             activeforeground=TEXT,
             command=app._toggle_listen,
             **btn_style,
@@ -666,10 +728,10 @@ class FloatingHUD:
 
         self.gui_btn = tk.Button(
             inner,
-            text="GUI",
-            bg="#252a37",
+            text="Studio",
+            bg=CARD_HOVER,
             fg=MUTED,
-            activebackground="#32394a",
+            activebackground="#23304a",
             activeforeground=TEXT,
             command=app._show_main_window,
             **btn_style,
@@ -679,9 +741,9 @@ class FloatingHUD:
         self.cap_btn = tk.Button(
             inner,
             text="Text",
-            bg="#252a37",
+            bg=CARD_HOVER,
             fg=TEXT,
-            activebackground="#32394a",
+            activebackground="#23304a",
             activeforeground=TEXT,
             command=app._toggle_captions,
             **btn_style,
@@ -721,16 +783,17 @@ class FloatingHUD:
             short = "Working..."
         elif status_text.startswith("Auditing"):
             short = "Thinking..."
-        self.state_label.configure(text=short[:15], fg=TEXT if color != MUTED else MUTED)
+        self.state_label.configure(text=short[:14], fg=TEXT if color != MUTED else MUTED)
         self.dot.itemconfig(self.dot_id, fill=color)
+        self.win.configure(bg=color if color != MUTED else BORDER)
         if listening:
-            self.mic_btn.configure(text="Mic ON", bg=OK, fg="#0b150e")
+            self.mic_btn.configure(text="Mic ON", bg=OK, fg="#052e16")
         else:
-            self.mic_btn.configure(text="Muted", bg="#2b3142", fg=TEXT)
+            self.mic_btn.configure(text="Muted", bg=CARD_HOVER, fg=TEXT)
         if task_running:
             self.action_btn.configure(text="Stop", bg=DANGER, fg="#ffffff")
         elif brain_running:
-            self.action_btn.configure(text="Stop", bg="#5a2e33", fg="#ffffff")
+            self.action_btn.configure(text="Stop", bg="#7f1d1d", fg="#fecaca")
         else:
             self.action_btn.configure(text="Start", bg=ACCENT, fg="#ffffff")
 
@@ -745,7 +808,7 @@ class FloatingHUD:
         try:
             self.win.destroy()
         except Exception:
-            pass
+            pass  # HUD window may already be destroyed during shutdown.
 
 
 class CaptionBar:
@@ -786,7 +849,7 @@ class CaptionBar:
         # Crisp drop-shadowed floating text (no box, no border — only letters show).
         self._you_text = "Waiting for speech..."
         self._gem_text = ""
-        self._you_color = "#9ecbff"
+        self._you_color = SAY
         self._gem_color = "#86efac"
         self._redraw()
 
@@ -794,20 +857,20 @@ class CaptionBar:
         self.close_btn = tk.Button(
             self.win,
             text="✕",
-            bg="#1c1f28",
-            fg="#c9d1d9",
-            activebackground="#442228",
+            bg=CARD,
+            fg=MUTED,
+            activebackground=DANGER,
             activeforeground="#ffffff",
             relief="flat",
             bd=0,
             font=("Segoe UI", 8, "bold"),
             cursor="hand2",
-            padx=5,
-            pady=1,
+            padx=6,
+            pady=2,
             takefocus=0,
             command=app._hide_captions,
         )
-        self.close_btn.place(x=self._width - 24, y=2)
+        self.close_btn.place(x=self._width - 26, y=2)
 
         if sys.platform == "win32":
             try:
@@ -848,7 +911,7 @@ class CaptionBar:
         self.canvas.delete("all")
         max_w = self._width - 108
         if self._you_text:
-            self._draw_outlined(6, 10, "You:", "#79c0ff", ("Segoe UI", 11, "bold"), 60)
+            self._draw_outlined(6, 10, "You:", CYAN, ("Segoe UI", 11, "bold"), 60)
             self._draw_outlined(72, 10, self._you_text, self._you_color, ("Segoe UI", 11, "bold"), max_w)
         if self._gem_text:
             self._draw_outlined(6, 48, "Gemini:", "#4ade80", ("Segoe UI", 11, "bold"), 68)
@@ -897,11 +960,17 @@ class FreefallWindowsGUI:
         self.root = root
         self.is_admin = is_windows_admin()
         self.root.title("Anwin Fall [ADMIN]" if self.is_admin else "Anwin Fall")
-        self.root.geometry("820x740")
-        self.root.minsize(680, 580)
+        self.root.geometry("960x720")
+        self.root.minsize(780, 620)
         self.root.configure(bg=BG)
 
         self.repo_root = Path(__file__).resolve().parents[2]
+        self._logo_img = _load_logo_photo(self.repo_root, size=34)
+        self._tab_frames: dict[str, tk.Frame] = {}
+        self._tab_buttons: dict[str, tk.Button] = {}
+        self._tab_indicators: dict[str, tk.Frame] = {}
+        self._active_tab = "dashboard"
+        self._api_key_shown = False
         if sys.platform == "win32":
             icon_path = self.repo_root / "assets" / "anwin-fall.ico"
             if icon_path.is_file():
@@ -992,6 +1061,7 @@ class FreefallWindowsGUI:
         self._refresh_mics()
         self._update_client_status()
         self._update_key_status()
+        self._update_dashboard_summary()
         self._sync_hud("Brain stopped", MUTED)
         self._install_setting_traces()
 
@@ -1022,329 +1092,469 @@ class FreefallWindowsGUI:
     def _setup_styles(self) -> None:
         style = ttk.Style(self.root)
         style.theme_use("clam")
-        style.configure(".", background=BG, foreground=TEXT, fieldbackground=CARD, font=("Segoe UI", 10))
+
+        # Dark combobox dropdown popup styling (eliminates bright white Tk listboxes on Windows 11).
+        self.root.option_add("*TCombobox*Listbox.background", SURFACE_ALT)
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 9))
+
+        style.configure(".", background=BG, foreground=TEXT, fieldbackground=SURFACE_ALT, font=("Segoe UI", 9))
         style.configure("Card.TFrame", background=CARD)
-        style.configure("TLabel", background=BG, foreground=TEXT)
-        style.configure("Card.TLabel", background=CARD, foreground=TEXT)
+        style.configure("TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 9))
+        style.configure("Card.TLabel", background=CARD, foreground=TEXT, font=("Segoe UI", 9))
         style.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Hint.TLabel", background=CARD, foreground=SUBTLE, font=("Segoe UI", 8))
+        style.configure("Section.TLabel", background=CARD, foreground=TEXT, font=("Segoe UI", 10, "bold"))
         style.configure("Title.TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 15, "bold"))
-        style.configure("TRadiobutton", background=CARD, foreground=TEXT)
-        style.map("TRadiobutton", background=[("active", CARD)])
-        style.configure("TCheckbutton", background=CARD, foreground=TEXT)
-        style.map("TCheckbutton", background=[("active", CARD)])
-        style.configure("TEntry", fieldbackground="#0f1116", foreground=TEXT, insertcolor=TEXT)
-        style.configure("TCombobox", fieldbackground="#0f1116", foreground=TEXT)
-        style.configure("Primary.TButton", background=ACCENT, foreground="#ffffff", padding=(14, 7), borderwidth=0)
-        style.map("Primary.TButton", background=[("active", ACCENT_HOVER), ("disabled", "#364156")])
-        style.configure("Danger.TButton", background=DANGER, foreground="#ffffff", padding=(14, 7), borderwidth=0)
-        style.map("Danger.TButton", background=[("active", "#f06868"), ("disabled", "#4a2c2c")])
-        style.configure("Ghost.TButton", background="#252a37", foreground=TEXT, padding=(10, 5), borderwidth=0)
-        style.map("Ghost.TButton", background=[("active", "#32394a")])
+
+        style.configure("TRadiobutton", background=CARD, foreground=TEXT, font=("Segoe UI", 9), indicatorsize=12)
+        style.map(
+            "TRadiobutton",
+            background=[("active", CARD)],
+            foreground=[("active", CYAN), ("selected", TEXT)],
+            indicatorcolor=[("selected", CYAN), ("!selected", SURFACE_ALT)],
+        )
+        style.configure("TCheckbutton", background=CARD, foreground=TEXT, font=("Segoe UI", 9), indicatorsize=13)
+        style.map(
+            "TCheckbutton",
+            background=[("active", CARD)],
+            foreground=[("active", CYAN)],
+            indicatorcolor=[("selected", ACCENT), ("!selected", SURFACE_ALT)],
+        )
+
+        style.configure(
+            "TEntry",
+            fieldbackground=SURFACE_ALT,
+            foreground=TEXT,
+            insertcolor=CYAN,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=(8, 5),
+        )
+        style.map("TEntry", bordercolor=[("focus", BORDER_FOCUS)], lightcolor=[("focus", BORDER_FOCUS)])
+
+        style.configure(
+            "TCombobox",
+            fieldbackground=SURFACE_ALT,
+            background=CARD_HOVER,
+            foreground=TEXT,
+            arrowcolor=CYAN,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=(8, 4),
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", SURFACE_ALT), ("active", SURFACE_ALT)],
+            foreground=[("readonly", TEXT)],
+            bordercolor=[("focus", BORDER_FOCUS)],
+            arrowcolor=[("active", "#7dd3fc")],
+        )
+
+        style.configure(
+            "Primary.TButton",
+            background=ACCENT,
+            foreground="#ffffff",
+            font=("Segoe UI", 9, "bold"),
+            padding=(16, 7),
+            borderwidth=0,
+            focusthickness=0,
+        )
+        style.map(
+            "Primary.TButton",
+            background=[("active", ACCENT_HOVER), ("disabled", "#1e293b")],
+            foreground=[("disabled", SUBTLE)],
+        )
+
+        style.configure(
+            "Danger.TButton",
+            background=DANGER,
+            foreground="#ffffff",
+            font=("Segoe UI", 9, "bold"),
+            padding=(14, 7),
+            borderwidth=0,
+            focusthickness=0,
+        )
+        style.map(
+            "Danger.TButton",
+            background=[("active", DANGER_HOVER), ("disabled", "#2c1d24")],
+            foreground=[("disabled", "#7f5555")],
+        )
+
+        style.configure(
+            "Ghost.TButton",
+            background=CARD_HOVER,
+            foreground=TEXT,
+            font=("Segoe UI", 9),
+            padding=(11, 6),
+            borderwidth=1,
+            bordercolor=BORDER,
+            focusthickness=0,
+        )
+        style.map(
+            "Ghost.TButton",
+            background=[("active", "#23304a")],
+            bordercolor=[("active", "#334155")],
+        )
+
+        style.configure(
+            "Studio.Horizontal.TProgressbar",
+            troughcolor=SURFACE_ALT,
+            background=CYAN,
+            bordercolor=BORDER,
+            lightcolor=CYAN,
+            darkcolor=ACCENT,
+            thickness=8,
+        )
+
+    def _section_title(self, parent: tk.Widget, title: str, subtitle: str | None = None) -> tk.Frame:
+        bar = tk.Frame(parent, bg=CARD)
+        bar.pack(fill="x", pady=(0, 10))
+        tk.Frame(bar, bg=CYAN, width=3, height=18 if not subtitle else 30).pack(side="left", padx=(0, 8))
+        txt = tk.Frame(bar, bg=CARD)
+        txt.pack(side="left", fill="x", expand=True)
+        tk.Label(txt, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
+        if subtitle:
+            tk.Label(txt, text=subtitle, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w").pack(anchor="w")
+        return bar
+
+    def _switch_tab(self, name: str) -> None:
+        if name not in self._tab_frames:
+            return
+        self._active_tab = name
+        for key, frame in self._tab_frames.items():
+            if key == name:
+                frame.pack(fill="both", expand=True)
+                self._tab_buttons[key].configure(fg=TEXT, font=("Segoe UI", 9, "bold"))
+                self._tab_indicators[key].configure(bg=CYAN)
+            else:
+                frame.pack_forget()
+                self._tab_buttons[key].configure(fg=MUTED, font=("Segoe UI", 9))
+                self._tab_indicators[key].configure(bg=BG)
+
+    def _toggle_api_key_visibility(self) -> None:
+        self._api_key_shown = not self._api_key_shown
+        self.api_key_entry.configure(show="" if self._api_key_shown else "*")
+        self.api_key_toggle_btn.configure(text="Hide" if self._api_key_shown else "Show")
 
     def _build_ui(self) -> None:
-        pad = {"padx": 16, "pady": 8}
+        # ── Top Brand Header Bar ────────────────────────────────────────────
+        header = tk.Frame(self.root, bg=BG, padx=20, pady=12)
+        header.pack(fill="x")
 
-        # Header
-        header = tk.Frame(self.root, bg=BG)
-        header.pack(fill="x", padx=16, pady=(14, 6))
-        ttk.Label(header, text="Anwin Fall", style="Title.TLabel").pack(side="left")
+        brand = tk.Frame(header, bg=BG)
+        brand.pack(side="left")
+        if self._logo_img is not None:
+            tk.Label(brand, image=self._logo_img, bg=BG, bd=0).pack(side="left", padx=(0, 10))
+        else:
+            emblem = tk.Canvas(brand, width=32, height=32, bg=BG, highlightthickness=0)
+            emblem.pack(side="left", padx=(0, 10))
+            emblem.create_oval(1, 1, 31, 31, fill=ACCENT, outline=CYAN, width=1)
+            emblem.create_text(16, 16, text="AF", fill="#ffffff", font=("Segoe UI", 10, "bold"))
+
+        title_stack = tk.Frame(brand, bg=BG)
+        title_stack.pack(side="left")
+        title_line = tk.Frame(title_stack, bg=BG)
+        title_line.pack(anchor="w")
+        tk.Label(title_line, text="Anwin Fall", bg=BG, fg=TEXT, font=("Segoe UI", 15, "bold")).pack(side="left")
         if self.is_admin:
             tk.Label(
-                header,
-                text="  ADMIN MODE  ",
+                title_line,
+                text="ADMIN",
                 bg=DANGER,
                 fg="#ffffff",
-                font=("Segoe UI", 8, "bold"),
-                padx=4,
+                font=("Segoe UI", 7, "bold"),
+                padx=6,
                 pady=2,
             ).pack(side="left", padx=(8, 0))
         else:
-            ttk.Label(header, text="  Windows Desktop Preview", foreground=MUTED, background=BG).pack(side="left")
+            tk.Label(
+                title_line,
+                text="STUDIO",
+                bg=CARD_HOVER,
+                fg=CYAN,
+                font=("Segoe UI", 7, "bold"),
+                padx=6,
+                pady=2,
+            ).pack(side="left", padx=(8, 0))
+        tk.Label(
+            title_stack,
+            text="Windows 11 Voice & Screen Assistant",
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 8),
+        ).pack(anchor="w")
+
+        # Right-side action cluster
+        actions = tk.Frame(header, bg=BG)
+        actions.pack(side="right")
 
         self.brain_btn = ttk.Button(
-            header, text="Start Brain", style="Primary.TButton", command=self._toggle_brain, takefocus=False
+            actions, text="Start Brain", style="Primary.TButton", command=self._toggle_brain, takefocus=False
         )
         self.brain_btn.pack(side="right")
 
         if not self.is_admin and sys.platform == "win32":
             self.admin_btn = ttk.Button(
-                header,
-                text="Restart as Admin",
+                actions,
+                text="Admin",
                 style="Ghost.TButton",
                 command=self._restart_as_admin,
                 takefocus=False,
             )
-            self.admin_btn.pack(side="right", padx=(0, 8))
+            self.admin_btn.pack(side="right", padx=(0, 6))
 
         self.hud_btn = ttk.Button(
-            header, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False
+            actions, text="Hide HUD", style="Ghost.TButton", command=self._toggle_hud, takefocus=False
         )
-        self.hud_btn.pack(side="right", padx=(0, 8))
+        self.hud_btn.pack(side="right", padx=(0, 6))
 
         self.cap_header_btn = ttk.Button(
-            header, text="Hide Text", style="Ghost.TButton", command=self._toggle_captions, takefocus=False
+            actions, text="Hide Text", style="Ghost.TButton", command=self._toggle_captions, takefocus=False
         )
-        self.cap_header_btn.pack(side="right", padx=(0, 8))
+        self.cap_header_btn.pack(side="right", padx=(0, 6))
 
         self.listen_btn = ttk.Button(
-            header, text="Voice: OFF", style="Ghost.TButton", command=self._toggle_listen, takefocus=False
+            actions, text="Voice: OFF", style="Ghost.TButton", command=self._toggle_listen, takefocus=False
         )
-        self.listen_btn.pack(side="right", padx=(0, 8))
+        self.listen_btn.pack(side="right", padx=(0, 10))
 
-        self.status_dot = tk.Canvas(header, width=12, height=12, bg=BG, highlightthickness=0)
-        self.status_dot.pack(side="right", padx=(10, 6))
-        self.dot_id = self.status_dot.create_oval(1, 1, 11, 11, fill=MUTED, outline="")
-        self.status_label = tk.Label(header, text="Brain stopped", bg=BG, fg=MUTED, font=("Segoe UI", 9))
-        self.status_label.pack(side="right")
+        # Bordered live Status Pill
+        pill_outer = tk.Frame(actions, bg=BORDER, bd=0)
+        pill_outer.pack(side="right", padx=(0, 12))
+        pill = tk.Frame(pill_outer, bg=CARD, padx=10, pady=5)
+        pill.pack(padx=1, pady=1)
+        self.status_dot = tk.Canvas(pill, width=10, height=10, bg=CARD, highlightthickness=0)
+        self.status_dot.pack(side="left", padx=(0, 6))
+        self.dot_id = self.status_dot.create_oval(1, 1, 9, 9, fill=MUTED, outline="")
+        self.status_label = tk.Label(pill, text="Brain stopped", bg=CARD, fg=MUTED, font=("Segoe UI", 8, "bold"))
+        self.status_label.pack(side="left")
 
-        # Brain & Model card
-        cfg_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
-        cfg_card.pack(fill="x", **pad)
-        cfg_card.columnconfigure(1, weight=1)
-        cfg_card.columnconfigure(3, weight=1)
+        # Signature cyan/blue brand hairline
+        accent_bar = tk.Frame(self.root, bg=BORDER, height=1)
+        accent_bar.pack(fill="x")
+        tk.Frame(accent_bar, bg=CYAN, width=180, height=1).pack(side="left")
 
-        ttk.Label(cfg_card, text="Model / Provider:", style="Card.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        self.provider_combo = ttk.Combobox(cfg_card, textvariable=self.provider_var, values=PROVIDER_PRESETS)
-        self.provider_combo.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4)
+        # ── Segmented Tab Navigation Bar ────────────────────────────────────
+        nav = tk.Frame(self.root, bg=BG, padx=20)
+        nav.pack(fill="x", pady=(6, 0))
+        tabs = [
+            ("dashboard", "Dashboard"),
+            ("voice", "Voice & Models"),
+            ("safety", "Safety & System"),
+        ]
+        for key, label in tabs:
+            tab_wrap = tk.Frame(nav, bg=BG)
+            tab_wrap.pack(side="left", padx=(0, 18))
+            btn = tk.Button(
+                tab_wrap,
+                text=label,
+                bg=BG,
+                fg=TEXT if key == "dashboard" else MUTED,
+                activebackground=BG,
+                activeforeground=CYAN,
+                relief="flat",
+                bd=0,
+                cursor="hand2",
+                font=("Segoe UI", 9, "bold") if key == "dashboard" else ("Segoe UI", 9),
+                padx=4,
+                pady=7,
+                takefocus=0,
+                command=lambda k=key: self._switch_tab(k),
+            )
+            btn.pack()
+            ind = tk.Frame(tab_wrap, bg=CYAN if key == "dashboard" else BG, height=2)
+            ind.pack(fill="x")
+            self._tab_buttons[key] = btn
+            self._tab_indicators[key] = ind
 
-        ttk.Label(cfg_card, text="API Key:", style="Card.TLabel").grid(row=0, column=2, sticky="w", padx=(0, 8), pady=4)
-        key_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        key_box.grid(row=0, column=3, sticky="ew", pady=4)
-        ttk.Entry(key_box, textvariable=self.api_key_var, show="*").pack(
-            side="left", fill="x", expand=True, padx=(0, 6)
-        )
-        ttk.Button(key_box, text="Forget", style="Ghost.TButton", command=self._forget_api_key).pack(side="right")
+        tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
-        ttk.Label(cfg_card, text="Brain URL:", style="Card.TLabel").grid(
-            row=1, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        ttk.Entry(cfg_card, textvariable=self.url_var).grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4)
+        # ── Main Content Host ───────────────────────────────────────────────
+        host = tk.Frame(self.root, bg=BG, padx=20, pady=14)
+        host.pack(fill="both", expand=True)
 
-        ttk.Label(cfg_card, text="Voice STT:", style="Card.TLabel").grid(
-            row=1, column=2, sticky="w", padx=(0, 8), pady=4
-        )
-        stt_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        stt_box.grid(row=1, column=3, sticky="ew", pady=4)
-        self.stt_combo = ttk.Combobox(stt_box, textvariable=self.stt_var, values=STT_PRESETS)
-        self.stt_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ttk.Button(stt_box, text="Models", style="Ghost.TButton", command=self._open_speech_models).pack(side="right")
+        dash_tab = tk.Frame(host, bg=BG)
+        voice_tab = tk.Frame(host, bg=BG)
+        safety_tab = tk.Frame(host, bg=BG)
+        self._tab_frames = {
+            "dashboard": dash_tab,
+            "voice": voice_tab,
+            "safety": safety_tab,
+        }
 
-        ttk.Label(cfg_card, text="Thinking Effort:", style="Card.TLabel").grid(
-            row=2, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        self.thinking_combo = ttk.Combobox(
-            cfg_card,
-            textvariable=self.thinking_var,
-            values=THINKING_PRESETS,
-            state="readonly",
-        )
-        self.thinking_combo.grid(row=2, column=1, sticky="ew", padx=(0, 12), pady=4)
+        self._build_dashboard_tab(dash_tab)
+        self._build_voice_tab(voice_tab)
+        self._build_safety_tab(safety_tab)
+        self._switch_tab("dashboard")
 
-        status_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        status_box.grid(row=2, column=2, columnspan=2, sticky="ew", pady=(2, 0))
-        ttk.Checkbutton(
-            status_box,
-            text="Remember key (DPAPI)",
-            variable=self.remember_key_var,
-            command=self._on_remember_key_toggle,
-        ).pack(side="left", padx=(0, 10))
-        self.key_status = ttk.Label(status_box, text="", style="Muted.TLabel")
-        self.key_status.pack(side="left", padx=(0, 12))
-        self.client_status = ttk.Label(status_box, text="Client: checking...", style="Muted.TLabel")
-        self.client_status.pack(side="right")
+    def _build_dashboard_tab(self, parent: tk.Frame) -> None:
+        # 1. Command Composer Card
+        comp_outer, comp = _make_card(parent, padx=16, pady=14)
+        comp_outer.pack(fill="x", pady=(0, 12))
 
-        ttk.Label(cfg_card, text="Voice Mode:", style="Card.TLabel").grid(
-            row=3, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        self.voice_mode_combo = ttk.Combobox(
-            cfg_card,
-            textvariable=self.voice_mode_var,
-            values=["gemini-live", "toggle-listen", "push-to-talk", "auto-listen"],
-            state="readonly",
-        )
-        self.voice_mode_combo.grid(row=3, column=1, sticky="ew", padx=(0, 12), pady=4)
+        comp_hdr = tk.Frame(comp, bg=CARD)
+        comp_hdr.pack(fill="x", pady=(0, 8))
+        tk.Frame(comp_hdr, bg=CYAN, width=3, height=16).pack(side="left", padx=(0, 8))
+        tk.Label(comp_hdr, text="Task Command", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(
+            comp_hdr,
+            text="Ctrl+Space mic  •  Ctrl+Enter run  •  Esc×2 stop",
+            bg=SURFACE_ALT,
+            fg=MUTED,
+            font=("Segoe UI", 8),
+            padx=8,
+            pady=2,
+        ).pack(side="right")
 
-        ttk.Label(cfg_card, text="Toggle Hotkey:", style="Card.TLabel").grid(
-            row=3, column=2, sticky="w", padx=(0, 8), pady=4
-        )
-        hotkey_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        hotkey_box.grid(row=3, column=3, sticky="ew", pady=4)
-        self.hotkey_combo = ttk.Combobox(
-            hotkey_box,
-            textvariable=self.toggle_hotkey_var,
-            values=list(TOGGLE_HOTKEYS.keys()),
-            state="readonly",
-            width=18,
-        )
-        self.hotkey_combo.pack(side="left", padx=(0, 8))
-        ttk.Label(
-            hotkey_box,
-            text="Once: wake mic • Again: off",
-            style="Muted.TLabel",
-        ).pack(side="left")
-
-        ttk.Label(cfg_card, text="Microphone:", style="Card.TLabel").grid(
-            row=4, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        mic_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        mic_box.grid(row=4, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=4)
-        self.mic_combo = ttk.Combobox(mic_box, textvariable=self.mic_device_var, state="readonly")
-        self.mic_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ttk.Button(mic_box, text="Refresh", style="Ghost.TButton", command=self._refresh_mics).pack(side="right")
-
-        meter_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        meter_box.grid(row=4, column=3, sticky="ew", pady=4)
-        ttk.Label(meter_box, text="Mic Level:", style="Muted.TLabel").pack(side="left", padx=(0, 6))
-        self.mic_meter = tk.Canvas(
-            meter_box, width=120, height=10, bg="#0f1116", highlightthickness=1, highlightbackground=BORDER
-        )
-        self.mic_meter.pack(side="left", fill="x", expand=True)
-        self._mic_meter_bar = self.mic_meter.create_rectangle(0, 0, 0, 10, fill=OK, outline="")
-
-        ttk.Label(cfg_card, text="Live Model:", style="Card.TLabel").grid(
-            row=5, column=0, sticky="w", padx=(0, 8), pady=4
-        )
-        self.live_provider_combo = ttk.Combobox(
-            cfg_card,
-            textvariable=self.live_provider_var,
-            values=LIVE_PROVIDER_PRESETS,
-        )
-        self.live_provider_combo.grid(row=5, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=4)
-        ttk.Checkbutton(
-            cfg_card,
-            text="Speak Gemini Live replies",
-            variable=self.live_speak_var,
-        ).grid(row=5, column=3, sticky="w", pady=4)
-        mem_box = ttk.Frame(cfg_card, style="Card.TFrame")
-        mem_box.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(2, 0))
-        self.mem_label = ttk.Label(
-            mem_box, text=f"Saved memories & shortcuts: {self.memory.count()}", style="Muted.TLabel"
-        )
-        self.mem_label.pack(side="left", padx=(0, 8))
-        ttk.Button(mem_box, text="View / Add", style="Ghost.TButton", command=self._open_memory_dialog).pack(
-            side="left", padx=(0, 6)
-        )
-        ttk.Button(mem_box, text="Clear All", style="Ghost.TButton", command=self._clear_memory).pack(side="left")
-
-        # Session controls card
-        ctrl_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
-        ctrl_card.pack(fill="x", **pad)
-
-        mode_row = ttk.Frame(ctrl_card, style="Card.TFrame")
-        mode_row.pack(fill="x", pady=(0, 8))
-        ttk.Label(mode_row, text="Mode:", style="Card.TLabel", width=8).pack(side="left")
-        for m, label in [
-            ("dry-run", "Dry-run (plan only)"),
-            ("guide", "Guide"),
-            ("background", "Background (app only)"),
-            ("drive", "Drive (full control)"),
-        ]:
-            ttk.Radiobutton(mode_row, text=label, value=m, variable=self.mode_var).pack(side="left", padx=(0, 12))
-
-        scope_row = ttk.Frame(ctrl_card, style="Card.TFrame")
-        scope_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(scope_row, text="Scope:", style="Card.TLabel", width=8).pack(side="left")
-        ttk.Radiobutton(scope_row, text="Full screen", value="fullscreen", variable=self.scope_var).pack(
-            side="left", padx=(0, 10)
-        )
-        ttk.Radiobutton(scope_row, text="Private app:", value="private", variable=self.scope_var).pack(
-            side="left", padx=(0, 6)
-        )
-        self.app_combo = ttk.Combobox(scope_row, textvariable=self.app_var, width=22)
-        self.app_combo.pack(side="left", padx=(0, 6))
-        ttk.Button(scope_row, text="Refresh", style="Ghost.TButton", command=self._refresh_apps).pack(
-            side="left", padx=(0, 16)
-        )
-        ttk.Label(scope_row, text="Timeout (s):", style="Card.TLabel").pack(side="left", padx=(0, 6))
-        ttk.Entry(scope_row, textvariable=self.seconds_var, width=5).pack(side="left", padx=(0, 10))
-        ttk.Label(scope_row, text="Max turns:", style="Card.TLabel").pack(side="left", padx=(0, 4))
-        ttk.Entry(scope_row, textvariable=self.max_turns_var, width=4).pack(side="left")
-
-        opt_row = ttk.Frame(ctrl_card, style="Card.TFrame")
-        opt_row.pack(fill="x")
-        ttk.Checkbutton(
-            opt_row,
-            text="Hide password managers & fields",
-            variable=self.hide_pw_var,
-        ).pack(side="left", padx=(0, 14))
-        ttk.Checkbutton(
-            opt_row,
-            text="Auto-approve non-critical",
-            variable=self.auto_approve_var,
-            command=self._on_auto_approve_toggle,
-        ).pack(side="left", padx=(0, 12))
-        ttk.Checkbutton(
-            opt_row,
-            text="Audit & resume until done",
-            variable=self.audit_resume_var,
-        ).pack(side="left", padx=(0, 6))
-        ttk.Entry(opt_row, textvariable=self.max_audit_passes_var, width=3).pack(side="left", padx=(0, 12))
-        ttk.Checkbutton(
-            opt_row,
-            text="Overlay",
-            variable=self.overlay_var,
-            command=self._toggle_overlay,
-        ).pack(side="left", padx=(0, 12))
-        ttk.Checkbutton(opt_row, text="Offline (--fake)", variable=self.fake_var).pack(side="left")
-
-        admin_row = ttk.Frame(ctrl_card, style="Card.TFrame")
-        admin_row.pack(fill="x", pady=(6, 0))
-        ttk.Checkbutton(
-            admin_row,
-            text="Allow Admin / System Tools (Services, Regedit, Device Manager, Terminal — each asks first)",
-            variable=self.allow_system_tools_var,
-            command=self._on_allow_system_tools_toggle,
-        ).pack(side="left")
-        if self.is_admin:
-            ttk.Label(
-                admin_row,
-                text="  • Running elevated (can control Admin windows & Settings)",
-                foreground=DANGER,
-                background=CARD,
-                font=("Segoe UI", 9, "bold"),
-            ).pack(side="left")
-
-        # Prompt card
-        prompt_card = ttk.Frame(self.root, style="Card.TFrame", padding=12)
-        prompt_card.pack(fill="x", **pad)
-        ttk.Label(
-            prompt_card,
-            text="Task Request (Ctrl+Enter to run • auto-starts Brain • Esc twice to stop):",
-            style="Muted.TLabel",
-        ).pack(anchor="w", pady=(0, 6))
+        prompt_box = tk.Frame(comp, bg=BORDER, padx=1, pady=1)
+        prompt_box.pack(fill="x", pady=(0, 10))
         self.prompt_text = tk.Text(
-            prompt_card,
-            height=3,
-            bg="#0f1116",
+            prompt_box,
+            height=4,
+            bg=SURFACE_ALT,
             fg=TEXT,
-            insertbackground=TEXT,
+            insertbackground=CYAN,
+            selectbackground=ACCENT,
+            selectforeground="#ffffff",
             relief="flat",
+            bd=0,
+            padx=10,
+            pady=8,
             font=("Segoe UI", 10),
             wrap="word",
         )
-        self.prompt_text.pack(fill="x", pady=(0, 8))
+        self.prompt_text.pack(fill="x")
         self.prompt_text.bind("<Control-Return>", self._on_ctrl_enter)
+        self.prompt_text.bind("<FocusIn>", lambda _e: prompt_box.configure(bg=BORDER_FOCUS))
+        self.prompt_text.bind("<FocusOut>", lambda _e: prompt_box.configure(bg=BORDER))
 
-        btn_row = ttk.Frame(prompt_card, style="Card.TFrame")
-        btn_row.pack(fill="x")
-        self.run_btn = ttk.Button(btn_row, text="Run Task", style="Primary.TButton", command=self._run_task)
-        self.run_btn.pack(side="left", padx=(0, 8))
+        mode_bar = tk.Frame(comp, bg=CARD)
+        mode_bar.pack(fill="x")
+        tk.Label(mode_bar, text="Mode:", bg=CARD, fg=MUTED, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
+        for m, label in [
+            ("dry-run", "Dry-run"),
+            ("guide", "Guide"),
+            ("background", "Background"),
+            ("drive", "Drive"),
+        ]:
+            ttk.Radiobutton(mode_bar, text=label, value=m, variable=self.mode_var).pack(side="left", padx=(0, 12))
+
         self.stop_btn = ttk.Button(
-            btn_row, text="Stop", style="Danger.TButton", command=self._stop_task, state="disabled"
+            mode_bar, text="Stop", style="Danger.TButton", command=self._stop_task, state="disabled"
         )
-        self.stop_btn.pack(side="left")
-        ttk.Button(btn_row, text="Clear Log", style="Ghost.TButton", command=self._clear_log).pack(side="right")
+        self.stop_btn.pack(side="right")
+        self.run_btn = ttk.Button(mode_bar, text="Run Task", style="Primary.TButton", command=self._run_task)
+        self.run_btn.pack(side="right", padx=(0, 8))
 
-        # Output log
-        log_frame = ttk.Frame(self.root, style="Card.TFrame", padding=10)
-        log_frame.pack(fill="both", expand=True, padx=16, pady=(4, 14))
+        # 2. Live Summary Strip (3 balanced cards)
+        strip = tk.Frame(parent, bg=BG)
+        strip.pack(fill="x", pady=(0, 12))
+        strip.columnconfigure(0, weight=1, uniform="stat")
+        strip.columnconfigure(1, weight=1, uniform="stat")
+        strip.columnconfigure(2, weight=1, uniform="stat")
+
+        # Card A: Active Model
+        m_outer, m_card = _make_card(strip, padx=14, pady=10)
+        m_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        m_top = tk.Frame(m_card, bg=CARD)
+        m_top.pack(fill="x")
+        tk.Label(m_top, text="ACTIVE MODEL", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(side="left")
+        self.dash_key_badge = tk.Label(m_top, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 7, "bold"))
+        self.dash_key_badge.pack(side="right")
+        self.dash_model_label = tk.Label(m_card, text="—", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w")
+        self.dash_model_label.pack(fill="x", pady=(4, 0))
+        tk.Button(
+            m_card,
+            text="Configure →",
+            bg=CARD,
+            fg=CYAN,
+            activebackground=CARD,
+            activeforeground=TEXT,
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 8),
+            anchor="w",
+            padx=0,
+            pady=0,
+            takefocus=0,
+            command=lambda: self._switch_tab("voice"),
+        ).pack(anchor="w", pady=(2, 0))
+
+        # Card B: Microphone & Voice Mode
+        v_outer, v_card = _make_card(strip, padx=14, pady=10)
+        v_outer.grid(row=0, column=1, sticky="nsew", padx=3)
+        tk.Label(v_card, text="VOICE & MICROPHONE", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(anchor="w")
+        self.dash_voice_label = tk.Label(v_card, text="—", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w")
+        self.dash_voice_label.pack(fill="x", pady=(4, 5))
+        self.dash_mic_meter = tk.Canvas(
+            v_card, height=8, bg=SURFACE_ALT, highlightthickness=1, highlightbackground=BORDER
+        )
+        self.dash_mic_meter.pack(fill="x")
+        self._dash_mic_bar = self.dash_mic_meter.create_rectangle(0, 0, 0, 8, fill=OK, outline="")
+
+        # Card C: Memory & Client
+        c_outer, c_card = _make_card(strip, padx=14, pady=10)
+        c_outer.grid(row=0, column=2, sticky="nsew", padx=(6, 0))
+        c_top = tk.Frame(c_card, bg=CARD)
+        c_top.pack(fill="x")
+        tk.Label(c_top, text="MEMORY & CLIENT", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(side="left")
+        tk.Button(
+            c_top,
+            text="View / Add",
+            bg=CARD,
+            fg=CYAN,
+            activebackground=CARD,
+            activeforeground=TEXT,
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 8),
+            padx=0,
+            pady=0,
+            takefocus=0,
+            command=self._open_memory_dialog,
+        ).pack(side="right")
+        self.dash_mem_label = tk.Label(
+            c_card,
+            text=f"{self.memory.count()} saved memories",
+            bg=CARD,
+            fg=TEXT,
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        )
+        self.dash_mem_label.pack(fill="x", pady=(4, 0))
+        self.client_status = ttk.Label(c_card, text="Client: checking...", style="Hint.TLabel")
+        self.client_status.pack(anchor="w", pady=(2, 0))
+
+        # 3. Activity Console Card
+        log_outer, log_card = _make_card(parent, padx=14, pady=12)
+        log_outer.pack(fill="both", expand=True)
+
+        log_hdr = tk.Frame(log_card, bg=CARD)
+        log_hdr.pack(fill="x", pady=(0, 8))
+        tk.Frame(log_hdr, bg=ACCENT, width=3, height=15).pack(side="left", padx=(0, 8))
+        tk.Label(log_hdr, text="Activity Log", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(log_hdr, text="  •  auto-saved with API key redaction", bg=CARD, fg=SUBTLE, font=("Segoe UI", 8)).pack(
+            side="left"
+        )
+        ttk.Button(log_hdr, text="Clear Log", style="Ghost.TButton", command=self._clear_log).pack(side="right")
+
+        log_well = tk.Frame(log_card, bg=BORDER, padx=1, pady=1)
+        log_well.pack(fill="both", expand=True)
         self.log = scrolledtext.ScrolledText(
-            log_frame,
-            bg="#0c0e13",
+            log_well,
+            bg=SURFACE_ALT,
             fg=TEXT,
             relief="flat",
+            bd=0,
+            padx=10,
+            pady=8,
             font=("Consolas", 9),
             state="disabled",
             wrap="word",
@@ -1354,7 +1564,256 @@ class FreefallWindowsGUI:
         self.log.tag_config("ok", foreground=OK)
         self.log.tag_config("warn", foreground=WARN)
         self.log.tag_config("err", foreground=DANGER)
-        self.log.tag_config("say", foreground="#79c0ff")
+        self.log.tag_config("say", foreground=SAY)
+
+    def _build_voice_tab(self, parent: tk.Frame) -> None:
+        # Card 1: Model & API Credentials
+        cred_outer, cred = _make_card(parent, padx=16, pady=14)
+        cred_outer.pack(fill="x", pady=(0, 12))
+        self._section_title(
+            cred,
+            "Model & API Credentials",
+            "Keys are encrypted per-user with Windows DPAPI and automatically redacted from logs.",
+        )
+
+        grid1 = tk.Frame(cred, bg=CARD)
+        grid1.pack(fill="x")
+        grid1.columnconfigure(1, weight=1)
+        grid1.columnconfigure(3, weight=1)
+
+        ttk.Label(grid1, text="Model / Provider", style="Muted.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 10), pady=6
+        )
+        self.provider_combo = ttk.Combobox(grid1, textvariable=self.provider_var, values=PROVIDER_PRESETS)
+        self.provider_combo.grid(row=0, column=1, sticky="ew", padx=(0, 18), pady=6)
+
+        ttk.Label(grid1, text="Thinking Effort", style="Muted.TLabel").grid(
+            row=0, column=2, sticky="w", padx=(0, 10), pady=6
+        )
+        self.thinking_combo = ttk.Combobox(
+            grid1, textvariable=self.thinking_var, values=THINKING_PRESETS, state="readonly"
+        )
+        self.thinking_combo.grid(row=0, column=3, sticky="ew", pady=6)
+
+        ttk.Label(grid1, text="API Key", style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 10), pady=6)
+        key_row = tk.Frame(grid1, bg=CARD)
+        key_row.grid(row=1, column=1, columnspan=3, sticky="ew", pady=6)
+        self.api_key_entry = ttk.Entry(key_row, textvariable=self.api_key_var, show="*")
+        self.api_key_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.api_key_toggle_btn = ttk.Button(
+            key_row, text="Show", style="Ghost.TButton", command=self._toggle_api_key_visibility, width=6
+        )
+        self.api_key_toggle_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(key_row, text="Forget", style="Ghost.TButton", command=self._forget_api_key).pack(side="left")
+
+        ttk.Label(grid1, text="Brain URL", style="Muted.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 10), pady=6)
+        ttk.Entry(grid1, textvariable=self.url_var).grid(row=2, column=1, sticky="ew", padx=(0, 18), pady=6)
+
+        dpapi_box = tk.Frame(grid1, bg=CARD)
+        dpapi_box.grid(row=2, column=2, columnspan=2, sticky="ew", pady=6)
+        ttk.Checkbutton(
+            dpapi_box,
+            text="Remember key (DPAPI)",
+            variable=self.remember_key_var,
+            command=self._on_remember_key_toggle,
+        ).pack(side="left", padx=(0, 10))
+        self.key_status = ttk.Label(dpapi_box, text="", style="Muted.TLabel")
+        self.key_status.pack(side="left")
+
+        # Card 2: Voice & Audio
+        voice_outer, voice = _make_card(parent, padx=16, pady=14)
+        voice_outer.pack(fill="x")
+        self._section_title(
+            voice,
+            "Voice & Audio",
+            "Press your toggle hotkey once to wake the microphone, and again to turn it off.",
+        )
+
+        grid2 = tk.Frame(voice, bg=CARD)
+        grid2.pack(fill="x")
+        grid2.columnconfigure(1, weight=1)
+        grid2.columnconfigure(3, weight=1)
+
+        ttk.Label(grid2, text="Voice Mode", style="Muted.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 10), pady=6
+        )
+        self.voice_mode_combo = ttk.Combobox(
+            grid2,
+            textvariable=self.voice_mode_var,
+            values=["gemini-live", "toggle-listen", "push-to-talk", "auto-listen"],
+            state="readonly",
+        )
+        self.voice_mode_combo.grid(row=0, column=1, sticky="ew", padx=(0, 18), pady=6)
+
+        ttk.Label(grid2, text="Toggle Hotkey", style="Muted.TLabel").grid(
+            row=0, column=2, sticky="w", padx=(0, 10), pady=6
+        )
+        self.hotkey_combo = ttk.Combobox(
+            grid2,
+            textvariable=self.toggle_hotkey_var,
+            values=list(TOGGLE_HOTKEYS.keys()),
+            state="readonly",
+        )
+        self.hotkey_combo.grid(row=0, column=3, sticky="ew", pady=6)
+
+        ttk.Label(grid2, text="Voice STT", style="Muted.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 10), pady=6)
+        stt_box = tk.Frame(grid2, bg=CARD)
+        stt_box.grid(row=1, column=1, sticky="ew", padx=(0, 18), pady=6)
+        self.stt_combo = ttk.Combobox(stt_box, textvariable=self.stt_var, values=STT_PRESETS)
+        self.stt_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(stt_box, text="Models", style="Ghost.TButton", command=self._open_speech_models).pack(side="right")
+
+        ttk.Label(grid2, text="Live Model", style="Muted.TLabel").grid(
+            row=1, column=2, sticky="w", padx=(0, 10), pady=6
+        )
+        self.live_provider_combo = ttk.Combobox(
+            grid2, textvariable=self.live_provider_var, values=LIVE_PROVIDER_PRESETS
+        )
+        self.live_provider_combo.grid(row=1, column=3, sticky="ew", pady=6)
+
+        ttk.Label(grid2, text="Microphone", style="Muted.TLabel").grid(
+            row=2, column=0, sticky="w", padx=(0, 10), pady=6
+        )
+        mic_box = tk.Frame(grid2, bg=CARD)
+        mic_box.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 18), pady=6)
+        self.mic_combo = ttk.Combobox(mic_box, textvariable=self.mic_device_var, state="readonly")
+        self.mic_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ttk.Button(mic_box, text="Refresh", style="Ghost.TButton", command=self._refresh_mics).pack(side="right")
+
+        ttk.Checkbutton(
+            grid2,
+            text="Speak Gemini Live replies",
+            variable=self.live_speak_var,
+        ).grid(row=2, column=3, sticky="w", pady=6)
+
+        meter_row = tk.Frame(voice, bg=CARD)
+        meter_row.pack(fill="x", pady=(10, 0))
+        tk.Label(meter_row, text="Mic Level", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(0, 10))
+        self.mic_meter = tk.Canvas(
+            meter_row, width=200, height=12, bg=SURFACE_ALT, highlightthickness=1, highlightbackground=BORDER
+        )
+        self.mic_meter.pack(side="left", fill="x", expand=True)
+        self._mic_meter_bar = self.mic_meter.create_rectangle(0, 0, 0, 12, fill=OK, outline="")
+
+    def _build_safety_tab(self, parent: tk.Frame) -> None:
+        # Card 1: Privacy & Execution Controls
+        priv_outer, priv = _make_card(parent, padx=16, pady=14)
+        priv_outer.pack(fill="x", pady=(0, 12))
+        self._section_title(
+            priv,
+            "Privacy & Execution",
+            "Limit capture scope, guard password managers, and tune session safety limits.",
+        )
+
+        scope_row = tk.Frame(priv, bg=CARD)
+        scope_row.pack(fill="x", pady=(0, 10))
+        ttk.Label(scope_row, text="Scope:", style="Muted.TLabel", width=8).pack(side="left")
+        ttk.Radiobutton(scope_row, text="Full screen", value="fullscreen", variable=self.scope_var).pack(
+            side="left", padx=(0, 12)
+        )
+        ttk.Radiobutton(scope_row, text="Private app:", value="private", variable=self.scope_var).pack(
+            side="left", padx=(0, 6)
+        )
+        self.app_combo = ttk.Combobox(scope_row, textvariable=self.app_var, width=24)
+        self.app_combo.pack(side="left", padx=(0, 6))
+        ttk.Button(scope_row, text="Refresh", style="Ghost.TButton", command=self._refresh_apps).pack(side="left")
+
+        limits_row = tk.Frame(priv, bg=CARD)
+        limits_row.pack(fill="x", pady=(0, 12))
+        ttk.Label(limits_row, text="Timeout (s):", style="Muted.TLabel").pack(side="left", padx=(0, 6))
+        ttk.Entry(limits_row, textvariable=self.seconds_var, width=7).pack(side="left", padx=(0, 18))
+        ttk.Label(limits_row, text="Max turns:", style="Muted.TLabel").pack(side="left", padx=(0, 6))
+        ttk.Entry(limits_row, textvariable=self.max_turns_var, width=6).pack(side="left", padx=(0, 18))
+        ttk.Label(limits_row, text="Max audit passes:", style="Muted.TLabel").pack(side="left", padx=(0, 6))
+        ttk.Entry(limits_row, textvariable=self.max_audit_passes_var, width=5).pack(side="left")
+
+        tk.Frame(priv, bg=BORDER, height=1).pack(fill="x", pady=(0, 10))
+
+        checks = tk.Frame(priv, bg=CARD)
+        checks.pack(fill="x")
+        checks.columnconfigure(0, weight=1)
+        checks.columnconfigure(1, weight=1)
+        ttk.Checkbutton(
+            checks,
+            text="Hide password managers & fields",
+            variable=self.hide_pw_var,
+        ).grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Checkbutton(
+            checks,
+            text="Auto-approve non-critical actions",
+            variable=self.auto_approve_var,
+            command=self._on_auto_approve_toggle,
+        ).grid(row=0, column=1, sticky="w", pady=4)
+        ttk.Checkbutton(
+            checks,
+            text="Audit & resume until done",
+            variable=self.audit_resume_var,
+        ).grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Checkbutton(
+            checks,
+            text="Screen glow overlay",
+            variable=self.overlay_var,
+            command=self._toggle_overlay,
+        ).grid(row=1, column=1, sticky="w", pady=4)
+        ttk.Checkbutton(
+            checks,
+            text="Offline mode (--fake)",
+            variable=self.fake_var,
+        ).grid(row=2, column=0, sticky="w", pady=4)
+
+        # Card 2: Administrator & System Tools
+        adm_outer, adm = _make_card(parent, padx=16, pady=14, border="#7f1d1d" if self.is_admin else BORDER)
+        adm_outer.pack(fill="x", pady=(0, 12))
+        self._section_title(
+            adm,
+            "Administrator & System Tools",
+            "Opt-in access to Services, Regedit, Device Manager, Firewall, and terminals (each asks first).",
+        )
+        ttk.Checkbutton(
+            adm,
+            text="Allow Admin / System Tools (every launch requires Yes/No confirmation)",
+            variable=self.allow_system_tools_var,
+            command=self._on_allow_system_tools_toggle,
+        ).pack(anchor="w")
+        if self.is_admin:
+            tk.Label(
+                adm,
+                text="Running elevated — Anwin Fall can interact with Administrator windows and Windows Settings.",
+                bg="#2a1215",
+                fg="#fca5a5",
+                font=("Segoe UI", 8, "bold"),
+                padx=10,
+                pady=6,
+                anchor="w",
+            ).pack(fill="x", pady=(10, 0))
+        elif sys.platform == "win32":
+            adm_btn_row = tk.Frame(adm, bg=CARD)
+            adm_btn_row.pack(fill="x", pady=(10, 0))
+            ttk.Button(
+                adm_btn_row,
+                text="Restart as Administrator",
+                style="Ghost.TButton",
+                command=self._restart_as_admin,
+            ).pack(side="left")
+
+        # Card 3: Persistent Memory
+        mem_outer, mem = _make_card(parent, padx=16, pady=14)
+        mem_outer.pack(fill="x")
+        self._section_title(
+            mem,
+            "Persistent Memory & Learned Shortcuts",
+            "Preferences and instructions Anwin Fall remembers across restarts.",
+        )
+        mem_row = tk.Frame(mem, bg=CARD)
+        mem_row.pack(fill="x")
+        self.mem_label = ttk.Label(
+            mem_row, text=f"Saved memories & shortcuts: {self.memory.count()}", style="Card.TLabel"
+        )
+        self.mem_label.pack(side="left", padx=(0, 12))
+        ttk.Button(mem_row, text="View / Add", style="Primary.TButton", command=self._open_memory_dialog).pack(
+            side="left", padx=(0, 8)
+        )
+        ttk.Button(mem_row, text="Clear All", style="Ghost.TButton", command=self._clear_memory).pack(side="left")
 
     def _on_ctrl_enter(self, _event: tk.Event) -> str:
         self._run_task()
@@ -1482,6 +1941,7 @@ class FreefallWindowsGUI:
 
     def _schedule_save_settings(self) -> None:
         self._sync_rt_cfg()
+        self._update_dashboard_summary()
         if self._pending_save_id is not None:
             try:
                 self.root.after_cancel(self._pending_save_id)
@@ -1521,18 +1981,34 @@ class FreefallWindowsGUI:
         for v in vars_to_save:
             v.trace_add("write", lambda *_args: self._schedule_save_settings())
 
+    def _update_dashboard_summary(self) -> None:
+        model_lbl = getattr(self, "dash_model_label", None)
+        if model_lbl is not None:
+            raw_provider = self.provider_var.get().strip() or "—"
+            short_model = raw_provider.split(":", 1)[1] if ":" in raw_provider else raw_provider
+            model_lbl.configure(text=short_model[:28])
+        voice_lbl = getattr(self, "dash_voice_label", None)
+        if voice_lbl is not None:
+            vmode = self.voice_mode_var.get().strip() or "gemini-live"
+            hotkey = self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY
+            voice_lbl.configure(text=f"{vmode}  ({hotkey})"[:30])
+
     def _update_key_status(self) -> None:
         label = getattr(self, "key_status", None)
-        if not label:
-            return
+        badge = getattr(self, "dash_key_badge", None)
         if not self.remember_key_var.get():
-            label.configure(text="(session only)", foreground=MUTED)
+            text, badge_txt, color = "(session only)", "SESSION", MUTED
         elif not self.settings_store.secure_storage_available:
-            label.configure(text="(DPAPI Windows-only)", foreground=WARN)
+            text, badge_txt, color = "(DPAPI Windows-only)", "NO DPAPI", WARN
         elif self.settings_store.has_saved_api_key():
-            label.configure(text="(saved encrypted)", foreground=OK)
+            text, badge_txt, color = "(saved encrypted)", "DPAPI ✓", OK
         else:
-            label.configure(text="(not saved yet)", foreground=MUTED)
+            text, badge_txt, color = "(not saved yet)", "KEY NEEDED", WARN if self.api_key_var.get().strip() else MUTED
+        if label:
+            label.configure(text=text, foreground=color)
+        if badge:
+            badge.configure(text=badge_txt, fg=color)
+        self._update_dashboard_summary()
 
     def _on_remember_key_toggle(self) -> None:
         self._save_settings(save_key=True)
@@ -1558,32 +2034,64 @@ class FreefallWindowsGUI:
                 self.mic_device_var.set(SYSTEM_DEFAULT_MIC)
 
     def _set_mic_meter(self, db: float) -> None:
-        meter = getattr(self, "mic_meter", None)
-        if not meter:
-            return
-        width = max(1, meter.winfo_width())
         level = dbfs_to_level(db)
-        fill_w = int(width * level)
         color = DANGER if db > -6.0 else (WARN if db > -20.0 else OK)
-        meter.coords(self._mic_meter_bar, 0, 0, fill_w, 10)
-        meter.itemconfig(self._mic_meter_bar, fill=color)
+        for attr, bar_attr, height in (
+            ("mic_meter", "_mic_meter_bar", 12),
+            ("dash_mic_meter", "_dash_mic_bar", 8),
+        ):
+            meter = getattr(self, attr, None)
+            bar_id = getattr(self, bar_attr, None)
+            if not meter or bar_id is None:
+                continue
+            width = max(1, meter.winfo_width())
+            meter.coords(bar_id, 0, 0, int(width * level), height)
+            meter.itemconfig(bar_id, fill=color)
 
     def _open_memory_dialog(self) -> None:
         win = tk.Toplevel(self.root)
-        win.title("Anwin Fall Persistent Memory")
-        win.geometry("540x360")
+        win.title("Anwin Fall — Persistent Memory")
+        win.geometry("580x400")
         win.configure(bg=BG)
         win.transient(self.root)
+        enable_dark_titlebar(win)
 
-        pad = {"padx": 12, "pady": 8}
-        ttk.Label(
-            win,
-            text="Instructions & preferences Anwin Fall ALWAYS remembers across restarts:",
-            style="Card.TLabel",
-        ).pack(anchor="w", padx=12, pady=(10, 4))
+        hdr = tk.Frame(win, bg=BG, padx=18, pady=12)
+        hdr.pack(fill="x")
+        tk.Frame(hdr, bg=CYAN, width=3, height=32).pack(side="left", padx=(0, 10))
+        hdr_txt = tk.Frame(hdr, bg=BG)
+        hdr_txt.pack(side="left", fill="x", expand=True)
+        tk.Label(hdr_txt, text="Persistent Memory", bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold"), anchor="w").pack(
+            anchor="w"
+        )
+        tk.Label(
+            hdr_txt,
+            text="Instructions & preferences Anwin Fall remembers across restarts.",
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).pack(anchor="w")
 
-        lst = tk.Listbox(win, bg="#0f1116", fg=TEXT, selectbackground=ACCENT, relief="flat", font=("Segoe UI", 9))
-        lst.pack(fill="both", expand=True, padx=12, pady=4)
+        tk.Frame(win, bg=BORDER, height=1).pack(fill="x")
+
+        body_outer, body = _make_card(win, padx=12, pady=10)
+        body_outer.pack(fill="both", expand=True, padx=18, pady=(14, 10))
+
+        lst_well = tk.Frame(body, bg=BORDER, padx=1, pady=1)
+        lst_well.pack(fill="both", expand=True)
+        lst = tk.Listbox(
+            lst_well,
+            bg=SURFACE_ALT,
+            fg=TEXT,
+            selectbackground=ACCENT,
+            selectforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=("Segoe UI", 9),
+        )
+        lst.pack(fill="both", expand=True)
 
         def reload_list() -> None:
             lst.delete(0, "end")
@@ -1591,11 +2099,11 @@ class FreefallWindowsGUI:
                 lst.insert("end", n)
             self._update_memory_label()
 
-        add_row = ttk.Frame(win, style="Card.TFrame", padding=6)
-        add_row.pack(fill="x", **pad)
+        add_outer, add_row = _make_card(win, padx=10, pady=8)
+        add_outer.pack(fill="x", padx=18, pady=(0, 14))
         entry_var = tk.StringVar()
         ent = ttk.Entry(add_row, textvariable=entry_var)
-        ent.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ent.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         def do_add() -> None:
             ok, msg = self.memory.add_note(entry_var.get())
@@ -1628,9 +2136,14 @@ class FreefallWindowsGUI:
             self._emit("Cleared learned task memory.", "info")
 
     def _update_memory_label(self) -> None:
+        count = self.memory.count()
         lbl = getattr(self, "mem_label", None)
         if lbl:
-            lbl.configure(text=f"Saved memories & shortcuts: {self.memory.count()}")
+            lbl.configure(text=f"Saved memories & shortcuts: {count}")
+        dash_lbl = getattr(self, "dash_mem_label", None)
+        if dash_lbl:
+            suffix = "memory" if count == 1 else "memories"
+            dash_lbl.configure(text=f"{count} saved {suffix}")
 
     def _clear_log(self) -> None:
         self.log.configure(state="normal")
