@@ -70,8 +70,10 @@ PROTECTED_TOP_LEVEL = frozenset(
         ".git",
         ".venv",
         "venv",
+        "python",
         "bin",
         ".env",
+        ".installed_sha",
         "__pycache__",
         ".pytest_cache",
         ".ruff_cache",
@@ -275,21 +277,21 @@ def _run_git(repo_root: Path, args: list[str], *, timeout: float = 60.0) -> subp
 
 
 def local_commit_sha(repo_root: Path, state_dir: Path) -> str | None:
-    """Return the installed commit SHA from git HEAD or state_dir/installed_sha.txt."""
+    """Return the installed commit SHA from git HEAD, user marker, or installer .installed_sha."""
     if (repo_root / ".git").exists():
         res = _run_git(repo_root, ["rev-parse", "HEAD"], timeout=10.0)
         if res and res.returncode == 0:
             sha = res.stdout.strip().lower()
             if is_valid_sha(sha):
                 return sha
-    marker = state_dir / "installed_sha.txt"
-    if marker.is_file():
-        try:
-            sha = marker.read_text(encoding="utf-8").strip().lower()
-            if is_valid_sha(sha):
-                return sha
-        except OSError:
-            pass  # Missing or unreadable marker simply means unknown local SHA.
+    for marker in (state_dir / "installed_sha.txt", repo_root / ".installed_sha"):
+        if marker.is_file():
+            try:
+                sha = marker.read_text(encoding="utf-8").strip().lower()
+                if is_valid_sha(sha):
+                    return sha
+            except OSError:
+                pass  # Missing or unreadable marker simply means unknown local SHA.
     return None
 
 

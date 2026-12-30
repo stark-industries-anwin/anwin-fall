@@ -1,7 +1,13 @@
 @echo off
 setlocal
 set "ROOT=%~dp0"
-if exist "%ROOT%.venv\Scripts\python.exe" (
+if exist "%ROOT%python\pythonw.exe" (
+    start "" "%ROOT%python\pythonw.exe" -m freefall.windows_gui
+    exit /b 0
+)
+if exist "%ROOT%python\python.exe" (
+    set "PY=%ROOT%python\python.exe"
+) else if exist "%ROOT%.venv\Scripts\python.exe" (
     set "PY=%ROOT%.venv\Scripts\python.exe"
 ) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
     set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
@@ -15,3 +21,4 @@ if errorlevel 1 (
     echo [ERROR] Anwin Fall GUI exited with error code %ERRORLEVEL%.
     pause
 )
+

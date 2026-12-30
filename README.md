@@ -63,13 +63,20 @@ In every mode, press **`Esc` twice** within one second to stop everything immedi
 
 ## Quick Start (Windows 11)
 
-### 1. Prerequisites
-- **Windows 11 (64-bit)**
-- **Python 3.12+** (with **Add python.exe to PATH** enabled)
-- **Git** (`winget install --id Git.Git -e --source winget`)
+### Option A: Easy One-Click Installer (Recommended for Everyone)
+No Git, Python, Rust, or command line required.
+
+1. Download **[`AnwinFall-Setup-x64.exe`](https://github.com/stark-industries-anwin/anwin-fall/releases/download/windows-latest/AnwinFall-Setup-x64.exe)** *(SHA-256 checksum available on the [Releases page](https://github.com/stark-industries-anwin/anwin-fall/releases/tag/windows-latest))*.
+2. Double-click **`AnwinFall-Setup-x64.exe`** and click **Next → Install → Finish**. *(Installs per-user — no Administrator prompt needed.)*
+3. Launch **Anwin Fall** from your **Desktop** or **Start Menu**.
+4. Open the **Voice & Models** tab, paste your **Google AI Studio (Gemini) API Key** once (encrypted with Windows DPAPI), pick your **Microphone**, and press **`Ctrl+Space`** to talk!
+
+> **Automatic Updates:** Anwin Fall checks this GitHub repository automatically in the background, downloads new updates and verified `freefall-windows.exe` builds, and asks before installing and restarting. Your saved settings, DPAPI API key, and memories are always kept.
+
+### Option B: Install from Source (Developers)
+- **Windows 11 (64-bit)**, **Python 3.12+**, and **Git** (`winget install --id Git.Git -e --source winget`)
 - *(Optional, only to compile the Rust client locally)*: **Rust (`rustup`)** + **Visual Studio 2022 Build Tools (C++ workload)**
 
-### 2. Clone & Install
 ```powershell
 git clone https://github.com/stark-industries-anwin/anwin-fall.git
 cd anwin-fall
@@ -81,22 +88,12 @@ pip install -e ".[voice]"
 pip install -e ".[voice,local-stt]"
 ```
 
-### 3. Get `freefall-windows.exe`
-Either download the prebuilt `freefall-windows-x64` artifact from the latest passing **[Build Windows 11 Binary](https://github.com/stark-industries-anwin/anwin-fall/actions/workflows/build-windows-exe.yml)** run and place `freefall-windows.exe` in `bin\`, **or** build it locally from source:
+Download `freefall-windows.exe` from the [Releases page](https://github.com/stark-industries-anwin/anwin-fall/releases/tag/windows-latest) into `bin\`, **or** build locally:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_and_build.ps1
 ```
 
-### 4. Launch Anwin Fall
-- **Normal mode:** double-click **`Launch Anwin Fall GUI.cmd`**
-- **Administrator mode (UAC):** double-click **`Launch Anwin Fall GUI (Admin).cmd`**
-- **From terminal:** `python -m freefall.windows_gui`
-
-Inside **Anwin Fall**:
-1. Enter your **Google AI Studio (Gemini) API Key** once with **Remember key (DPAPI)** checked.
-2. Pick your **Microphone** and check the **Mic Level** bar moves when you speak.
-3. Choose **Mode** (`drive` for real control, or `dry-run` to test safely).
-4. Press **`Ctrl+Space`** to wake the mic and speak (press **`Ctrl+Space`** again to turn it off), or type a task and press **`Ctrl+Enter`**. *(The local Brain auto-starts automatically when needed.)*
+Launch with **`Launch Anwin Fall GUI.cmd`** (or **`Launch Anwin Fall GUI (Admin).cmd`** for UAC elevation).
 
 ---
 

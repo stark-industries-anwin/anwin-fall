@@ -10,6 +10,9 @@ on:
       - "src/freefall/cli.py"
       - "src/freefall/server/**"
       - "src/freefall/audio/stt.py"
+      - "packaging/windows/**"
+      - "assets/**"
+      - "Launch Anwin Fall GUI*.cmd"
       - ".github/workflows/build-windows-exe.yml"
   pull_request:
     branches: [main]
@@ -19,6 +22,9 @@ on:
       - "src/freefall/cli.py"
       - "src/freefall/server/**"
       - "src/freefall/audio/stt.py"
+      - "packaging/windows/**"
+      - "assets/**"
+      - "Launch Anwin Fall GUI*.cmd"
       - ".github/workflows/build-windows-exe.yml"
 
 permissions:
@@ -47,12 +53,12 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup target add x86_64-pc-windows-msvc --toolchain "$RUST_TOOLCHAIN"
 
-      - name: Run Python hardening tests
+      - name: Run Python hardening and updater tests
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[voice]" pytest
-          pytest -v tests/test_windows_hardening.py
+          pytest -v tests/test_windows_hardening.py tests/test_windows_updater.py
 
       - name: Run Rust unit tests
         shell: bash
@@ -85,9 +91,71 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-installer:
+    name: Build AnwinFall-Setup-x64.exe installer
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: freefall-windows-x64
+          path: dist/bin
+
+      - name: Stage self-contained installer payload
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          ./packaging/windows/stage_installer.ps1 `
+            -ClientExe "dist/bin/freefall-windows.exe" `
+            -CommitSha "${{ github.sha }}"
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) {
+              $iscc = $cmd.Source
+            } else {
+              choco install innosetup -y --no-progress
+              $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+          & $iscc /DAppVersion=0.3.0 /DPayloadDir=..\..\dist\installer_payload packaging\windows\AnwinFall.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
+          $setup = "dist/AnwinFall-Setup-x64.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
+          "$hash  AnwinFall-Setup-x64.exe" | Set-Content -Encoding ascii "dist/AnwinFall-Setup-x64.exe.sha256"
+          Write-Host "Installer SHA-256: $hash"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: AnwinFall-Setup-x64
+          path: |
+            dist/AnwinFall-Setup-x64.exe
+            dist/AnwinFall-Setup-x64.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+
   publish-windows-release:
     name: Publish rolling windows-latest release
-    needs: build-windows
+    needs: [build-windows, build-installer]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -99,6 +167,11 @@ jobs:
           name: freefall-windows-x64
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: AnwinFall-Setup-x64
+          path: dist
+
       - name: Update windows-latest prerelease assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,13 +179,19 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           TAG="windows-latest"
-          NOTES="Automated Windows 11 x64 build for commit ${COMMIT_SHA}."
+          NOTES="Automated Windows 11 x64 installer and client build for commit ${COMMIT_SHA}. Download AnwinFall-Setup-x64.exe for easy one-click installation."
+          ASSETS=(
+            dist/AnwinFall-Setup-x64.exe
+            dist/AnwinFall-Setup-x64.exe.sha256
+            dist/freefall-windows.exe
+            dist/freefall-windows.exe.sha256
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/freefall-windows.exe dist/freefall-windows.exe.sha256 --clobber
-            gh release edit "$TAG" --title "Anwin Fall Windows 11 (Rolling Build)" --notes "$NOTES" --prerelease
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --title "Anwin Fall Windows 11 (Latest Installer)" --notes "$NOTES" --prerelease
           else
-            gh release create "$TAG" dist/freefall-windows.exe dist/freefall-windows.exe.sha256 \
-              --title "Anwin Fall Windows 11 (Rolling Build)" \
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "Anwin Fall Windows 11 (Latest Installer)" \
               --notes "$NOTES" \
               --prerelease \
               --target "$COMMIT_SHA"
