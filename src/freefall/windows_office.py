@@ -245,10 +245,10 @@ def save_word_document(filename: str = "", folder: str = "desktop") -> tuple[boo
     # Clean filename safely; default to timestamped name if omitted.
     raw_name = (filename or "").strip().strip('"').strip("'")
     if not raw_name:
-        raw_name = f"Freefall_Draft_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
+        raw_name = f"AnwinFall_Draft_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
     safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(raw_name).name).strip(" .")
     if not safe_name:
-        safe_name = f"Freefall_Draft_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
+        safe_name = f"AnwinFall_Draft_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
     if not safe_name.lower().endswith(".docx"):
         safe_name += ".docx"
 

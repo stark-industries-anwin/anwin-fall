@@ -183,7 +183,7 @@ def dpapi_protect(plaintext: bytes) -> bytes:
     out_blob = _DataBlob()
     ok = crypt32.CryptProtectData(
         ctypes.byref(in_blob),
-        "Freefall API Key",
+        "Anwin Fall API Key",
         ctypes.byref(entropy_blob),
         None,
         None,
