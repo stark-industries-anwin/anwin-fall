@@ -8,7 +8,7 @@
 //! capture border around what is being shared for the whole run: the
 //! system's own live indicator, next to the client's disclosure line.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -517,8 +517,7 @@ impl WinCapture {
         if let Backend::Wgc { streams, .. } = &mut self.backend {
             let old_pairs: Vec<(isize, [i32; 4])> =
                 self.monitors.iter().map(|m| (m.handle.0 as isize, m.rect)).collect();
-            let new_pairs: Vec<(isize, [i32; 4])> =
-                fresh.iter().map(|m| (m.handle.0 as isize, m.rect)).collect();
+            let new_pairs: Vec<(isize, [i32; 4])> = fresh.iter().map(|m| (m.handle.0 as isize, m.rect)).collect();
             for key in winlist::stale_monitor_keys(&old_pairs, &new_pairs) {
                 streams.remove(&key);
             }
@@ -537,11 +536,11 @@ impl WinCapture {
             Backend::Gdi => return gdi_monitor(m),
         };
         let key = -(display as isize);
-        if !streams.contains_key(&key) {
+        if let Entry::Vacant(e) = streams.entry(key) {
             // SAFETY: a monitor handle from EnumDisplayMonitors.
             let item: GraphicsCaptureItem =
                 unsafe { Self::interop()?.CreateForMonitor(m.handle) }.map_err(err("monitor item"))?;
-            streams.insert(key, Stream::open(d3d, item)?);
+            e.insert(Stream::open(d3d, item)?);
         }
         let img = streams.get_mut(&key).unwrap().latest(d3d)?.clone();
         Ok((img, m.rect))
@@ -552,11 +551,11 @@ impl WinCapture {
             Backend::Wgc { d3d, streams } => (d3d, streams),
             Backend::Gdi => return gdi_window(hwnd),
         };
-        if !streams.contains_key(&hwnd) {
+        if let Entry::Vacant(e) = streams.entry(hwnd) {
             // SAFETY: a top-level window handle of the bound target, checked by the caller.
             let item: GraphicsCaptureItem =
                 unsafe { Self::interop()?.CreateForWindow(probe::hwnd(hwnd)) }.map_err(err("window item"))?;
-            streams.insert(hwnd, Stream::open(d3d, item)?);
+            e.insert(Stream::open(d3d, item)?);
         }
         Ok(streams.get_mut(&hwnd).unwrap().latest(d3d)?.clone())
     }
