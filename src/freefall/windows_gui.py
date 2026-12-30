@@ -38,6 +38,14 @@ from .windows_hotkey import (
     safe_client_env,
 )
 from .windows_settings import GuiSettingsStore
+from .windows_updater import (
+    CHECK_INTERVAL_S as UPDATE_CHECK_INTERVAL_S,
+    UpdaterError,
+    UpdateInfo,
+    apply_update_and_relaunch,
+    check_and_stage_update,
+    local_commit_sha,
+)
 
 DEFAULT_BRAIN_URL = "ws://127.0.0.1:8765/v1/session"
 SYSTEM_DEFAULT_MIC = "System default"
@@ -1037,7 +1045,15 @@ class FreefallWindowsGUI:
         self.audit_resume_var = tk.BooleanVar(value=saved["audit_resume"])
         self.max_audit_passes_var = tk.StringVar(value=saved["max_audit_passes"])
         self.overlay_var = tk.BooleanVar(value=saved["overlay"])
+        self.auto_update_var = tk.BooleanVar(value=bool(saved.get("auto_update", True)))
         self.fake_var = tk.BooleanVar(value=False)
+        self._update_state_dir = self.settings_store.settings_path.parent / "updates"
+        self._update_etag: str | None = None
+        self._update_checking = False
+        self._staged_update: UpdateInfo | None = None
+        self._prompted_update_sha: str | None = None
+        self._update_stop = threading.Event()
+        self._update_timer_id: str | None = None
         self._active_goal: str | None = None
         self._audit_attempt: int = 0
         self._user_stopped: bool = False
@@ -1085,6 +1101,10 @@ class FreefallWindowsGUI:
         # Always watch the global toggle shortcut in toggle-listen mode so
         # pressing Ctrl+Space wakes the mic immediately and pressing it again stops it.
         threading.Thread(target=self._hotkey_loop, daemon=True).start()
+
+        # Check GitHub automatically shortly after startup (and periodically after).
+        if self.auto_update_var.get():
+            self._update_timer_id = self.root.after(3000, self._periodic_update_check)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(20, self._drain_queues)
@@ -1374,9 +1394,37 @@ class FreefallWindowsGUI:
 
         tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
+        # ── Auto-Update Ready Banner (hidden until an update is staged) ─────
+        self.update_banner = tk.Frame(self.root, bg="#0c2a4a", padx=20, pady=8)
+        tk.Frame(self.update_banner, bg=CYAN, width=3, height=22).pack(side="left", padx=(0, 10))
+        self.update_banner_label = tk.Label(
+            self.update_banner,
+            text="Update ready",
+            bg="#0c2a4a",
+            fg=TEXT,
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        )
+        self.update_banner_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(
+            self.update_banner,
+            text="Later",
+            style="Ghost.TButton",
+            command=self._dismiss_update_banner,
+            takefocus=False,
+        ).pack(side="right")
+        ttk.Button(
+            self.update_banner,
+            text="Install & Restart",
+            style="Primary.TButton",
+            command=self._install_staged_update,
+            takefocus=False,
+        ).pack(side="right", padx=(0, 8))
+
         # ── Main Content Host ───────────────────────────────────────────────
-        host = tk.Frame(self.root, bg=BG, padx=20, pady=14)
-        host.pack(fill="both", expand=True)
+        self._content_host = tk.Frame(self.root, bg=BG, padx=20, pady=14)
+        self._content_host.pack(fill="both", expand=True)
+        host = self._content_host
 
         dash_tab = tk.Frame(host, bg=BG)
         voice_tab = tk.Frame(host, bg=BG)
@@ -1796,8 +1844,36 @@ class FreefallWindowsGUI:
                 command=self._restart_as_admin,
             ).pack(side="left")
 
-        # Card 3: Persistent Memory
-        mem_outer, mem = _make_card(parent, padx=16, pady=14)
+        # Card 3: Automatic GitHub Updates
+        upd_outer, upd = _make_card(parent, padx=16, pady=12)
+        upd_outer.pack(fill="x", pady=(0, 12))
+        self._section_title(
+            upd,
+            "Automatic GitHub Updates",
+            "Automatically checks stark-industries-anwin/anwin-fall, downloads verified updates, and asks to install.",
+        )
+        ttk.Checkbutton(
+            upd,
+            text="Auto-download updates in the background and prompt me to install",
+            variable=self.auto_update_var,
+            command=self._on_auto_update_toggle,
+        ).pack(anchor="w")
+        upd_row = tk.Frame(upd, bg=CARD)
+        upd_row.pack(fill="x", pady=(8, 0))
+        local_sha = local_commit_sha(self.repo_root, self._update_state_dir)
+        initial_upd_txt = f"Installed: {local_sha[:7]}" if local_sha else "Installed: custom build"
+        self.update_status_label = ttk.Label(upd_row, text=initial_upd_txt, style="Muted.TLabel")
+        self.update_status_label.pack(side="left", padx=(0, 12))
+        self.check_update_btn = ttk.Button(
+            upd_row,
+            text="Check for Updates Now",
+            style="Ghost.TButton",
+            command=self._manual_update_check,
+        )
+        self.check_update_btn.pack(side="right")
+
+        # Card 4: Persistent Memory
+        mem_outer, mem = _make_card(parent, padx=16, pady=12)
         mem_outer.pack(fill="x")
         self._section_title(
             mem,
@@ -1916,6 +1992,7 @@ class FreefallWindowsGUI:
             "max_audit_passes": self.max_audit_passes_var.get().strip() or "2",
             "overlay": bool(self.overlay_var.get()),
             "remember_api_key": bool(self.remember_key_var.get()),
+            "auto_update": bool(self.auto_update_var.get()),
         }
 
     def _save_settings(self, *, save_key: bool = True) -> None:
@@ -1977,6 +2054,7 @@ class FreefallWindowsGUI:
             self.max_audit_passes_var,
             self.overlay_var,
             self.remember_key_var,
+            self.auto_update_var,
         )
         for v in vars_to_save:
             v.trace_add("write", lambda *_args: self._schedule_save_settings())
@@ -3243,7 +3321,173 @@ class FreefallWindowsGUI:
         self.prompt_text.insert("1.0", text)
         self._run_task()
 
+    def _on_auto_update_toggle(self) -> None:
+        enabled = self.auto_update_var.get()
+        if enabled:
+            self._emit("Automatic GitHub updates enabled.", "info")
+            if self._update_timer_id is None:
+                self._update_timer_id = self.root.after(1500, self._periodic_update_check)
+        else:
+            self._emit("Automatic GitHub updates paused (you can still check manually).", "info")
+            if self._update_timer_id is not None:
+                try:
+                    self.root.after_cancel(self._update_timer_id)
+                except Exception:
+                    pass  # Timer may already have fired or been cancelled.
+                self._update_timer_id = None
+
+    def _periodic_update_check(self) -> None:
+        self._update_timer_id = None
+        if self._update_stop.is_set():
+            return
+        if self.auto_update_var.get():
+            self._start_update_check(manual=False)
+            self._update_timer_id = self.root.after(UPDATE_CHECK_INTERVAL_S * 1000, self._periodic_update_check)
+
+    def _manual_update_check(self) -> None:
+        self._start_update_check(manual=True)
+
+    def _set_update_status(self, text: str, color: str = MUTED) -> None:
+        lbl = getattr(self, "update_status_label", None)
+        if lbl is not None:
+            lbl.configure(text=text, foreground=color)
+
+    def _start_update_check(self, *, manual: bool) -> None:
+        if self._update_checking or self._update_stop.is_set():
+            if manual:
+                self._emit("update: Already checking for updates...", "info")
+            return
+        self._update_checking = True
+        btn = getattr(self, "check_update_btn", None)
+        if btn is not None:
+            btn.configure(state="disabled")
+        self._set_update_status("Checking GitHub...", CYAN)
+        current_exe = find_client_exe(self.repo_root)
+        etag = None if manual else self._update_etag
+
+        def worker() -> None:
+            try:
+                info, new_etag, status = check_and_stage_update(
+                    self.repo_root,
+                    self._update_state_dir,
+                    current_exe,
+                    etag=etag,
+                    progress_cb=lambda msg: self._emit(f"update: {msg}", "info"),
+                )
+                self._update_etag = new_etag
+                if status == "update_ready" and info is not None:
+                    self._post_ui(lambda i=info, m=manual: self._on_update_ready(i, manual=m))
+                else:
+                    local_sha = local_commit_sha(self.repo_root, self._update_state_dir)
+                    short = f" ({local_sha[:7]})" if local_sha else ""
+                    self._post_ui(lambda s=short: self._set_update_status(f"Up to date{s}", OK))
+                    if manual:
+                        self._emit(f"update: Anwin Fall is up to date{short}.", "ok")
+            except UpdaterError as exc:
+                self._post_ui(lambda e=str(exc): self._set_update_status(f"Check failed: {e}"[:64], WARN))
+                if manual:
+                    self._emit(f"update: {exc}", "warn")
+            except Exception as exc:
+                self._post_ui(lambda e=str(exc): self._set_update_status("Update check error", WARN))
+                if manual:
+                    self._emit(f"update: Unexpected error: {exc}", "warn")
+            finally:
+
+                def done() -> None:
+                    self._update_checking = False
+                    check_btn = getattr(self, "check_update_btn", None)
+                    if check_btn is not None:
+                        check_btn.configure(state="normal")
+
+                self._post_ui(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_ready(self, info: UpdateInfo, *, manual: bool) -> None:
+        self._staged_update = info
+        self._set_update_status(f"Update ready: {info.short_sha}", CYAN)
+        self._show_update_banner(info)
+        self._emit(f"update: Downloaded and verified {info.summary_line}", "ok")
+        if manual or self._prompted_update_sha != info.sha:
+            self._prompted_update_sha = info.sha
+            what_lines = []
+            if info.has_git_update or info.source_zip is not None:
+                what_lines.append("• Updated Anwin Fall app files")
+            if info.has_binary_update and info.binary_path is not None:
+                what_lines.append("• Verified freefall-windows.exe (SHA-256 matched)")
+            details = "\n".join(what_lines) or "• New update"
+            install_now = messagebox.askyesno(
+                "Anwin Fall Update Ready",
+                f"A new update was downloaded automatically from GitHub:\n\n"
+                f"Commit: {info.short_sha}\n"
+                f"{info.message}\n\n"
+                f"{details}\n\n"
+                "Your saved settings, DPAPI API key, and memories will be kept.\n"
+                "Install now and restart Anwin Fall?",
+                parent=self.root,
+            )
+            if install_now:
+                self._install_staged_update()
+
+    def _show_update_banner(self, info: UpdateInfo) -> None:
+        banner = getattr(self, "update_banner", None)
+        lbl = getattr(self, "update_banner_label", None)
+        if banner is None or lbl is None:
+            return
+        lbl.configure(text=f"Update ready: {info.summary_line}"[:110])
+        if not banner.winfo_ismapped():
+            banner.pack(fill="x", before=self._content_host)
+
+    def _dismiss_update_banner(self) -> None:
+        banner = getattr(self, "update_banner", None)
+        if banner is not None:
+            banner.pack_forget()
+
+    def _install_staged_update(self) -> None:
+        info = self._staged_update
+        if info is None:
+            return
+        if self._pending_save_id is not None:
+            try:
+                self.root.after_cancel(self._pending_save_id)
+            except Exception:
+                pass  # Timer may already have fired.
+            self._pending_save_id = None
+        self._save_settings(save_key=True)
+        self._update_stop.set()
+        self._hotkey_stop.set()
+        self._stop_listening()
+        self._stop_task()
+        self._stop_brain()
+        try:
+            should_exit, msg = apply_update_and_relaunch(
+                info,
+                self.repo_root,
+                self._update_state_dir,
+                relaunch_admin=self.is_admin,
+            )
+        except UpdaterError as exc:
+            self._update_stop.clear()
+            messagebox.showerror("Update Failed", str(exc), parent=self.root)
+            self._emit(f"update: Install failed — {exc}", "err")
+            return
+        except Exception as exc:
+            self._update_stop.clear()
+            messagebox.showerror("Update Failed", f"Could not install update: {exc}", parent=self.root)
+            self._emit(f"update: Install error — {exc}", "err")
+            return
+        self._emit(f"update: {msg}", "ok")
+        if should_exit:
+            self._on_close()
+
     def _on_close(self) -> None:
+        self._update_stop.set()
+        if self._update_timer_id is not None:
+            try:
+                self.root.after_cancel(self._update_timer_id)
+            except Exception:
+                pass  # Update timer may already have fired during shutdown.
+            self._update_timer_id = None
         if self._pending_save_id is not None:
             try:
                 self.root.after_cancel(self._pending_save_id)

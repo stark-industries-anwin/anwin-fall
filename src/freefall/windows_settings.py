@@ -54,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "overlay": False,
     "mic_device": "",
     "remember_api_key": True,
+    "auto_update": True,
 }
 
 
@@ -147,7 +148,15 @@ def sanitize_settings(raw: Any) -> dict[str, Any]:
     out["max_turns"] = _int_str(raw.get("max_turns"), DEFAULT_SETTINGS["max_turns"], 1, 200)
     out["max_audit_passes"] = _int_str(raw.get("max_audit_passes"), DEFAULT_SETTINGS["max_audit_passes"], 0, 10)
 
-    for bkey in ("hide_pw", "auto_approve", "allow_system_tools", "audit_resume", "overlay", "remember_api_key"):
+    for bkey in (
+        "hide_pw",
+        "auto_approve",
+        "allow_system_tools",
+        "audit_resume",
+        "overlay",
+        "remember_api_key",
+        "auto_update",
+    ):
         if isinstance(raw.get(bkey), bool):
             out[bkey] = raw[bkey]
 
