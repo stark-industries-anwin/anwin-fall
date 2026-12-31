@@ -29,10 +29,12 @@ VALID_MODES = {"dry-run", "guide", "background", "drive"}
 VALID_SCOPES = {"fullscreen", "private"}
 VALID_VOICE_MODES = {"gemini-live", "toggle-listen", "push-to-talk", "auto-listen"}
 VALID_THINKING = {"default", "low", "medium", "high"}
+VALID_THEMES = {"iron-man", "studio"}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "version": SETTINGS_VERSION,
+    "theme": "iron-man",
     "url": "ws://127.0.0.1:8765/v1/session",
     "provider": "gemini:gemini-3.8-flash",
     "thinking": "low",
@@ -146,6 +148,10 @@ def sanitize_settings(raw: Any) -> dict[str, Any]:
     scope = str(raw.get("scope", "")).strip().lower()
     if scope in VALID_SCOPES:
         out["scope"] = scope
+
+    theme = str(raw.get("theme", "")).strip().lower()
+    if theme in VALID_THEMES:
+        out["theme"] = theme
 
     out["seconds"] = _int_str(raw.get("seconds"), DEFAULT_SETTINGS["seconds"], 1, 3600)
     out["max_turns"] = _int_str(raw.get("max_turns"), DEFAULT_SETTINGS["max_turns"], 1, 200)

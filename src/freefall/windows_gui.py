@@ -101,23 +101,152 @@ PROVIDER_KEY_ENV = {
     "deepseek": "DEEPSEEK_API_KEY",
 }
 
-BG = "#0a0e17"
-CARD = "#111827"
-SURFACE_ALT = "#0d1320"
-CARD_HOVER = "#172033"
-BORDER = "#1e293b"
-BORDER_FOCUS = "#38bdf8"
-TEXT = "#f1f5f9"
-MUTED = "#94a3b8"
-SUBTLE = "#64748b"
-ACCENT = "#2563eb"
-ACCENT_HOVER = "#3b82f6"
-CYAN = "#38bdf8"
-DANGER = "#ef4444"
-DANGER_HOVER = "#f87171"
-OK = "#22c55e"
-WARN = "#f59e0b"
-SAY = "#7dd3fc"
+THEME_LABELS: dict[str, str] = {
+    "iron-man": "Iron Man (Anwin Industries)",
+    "studio": "Studio Dark",
+}
+THEME_KEYS_BY_LABEL: dict[str, str] = {label: key for key, label in THEME_LABELS.items()}
+
+THEMES: dict[str, dict[str, str]] = {
+    "iron-man": {
+        "BG": "#0c0709",
+        "CARD": "#160d10",
+        "SURFACE_ALT": "#0f080a",
+        "CARD_HOVER": "#261318",
+        "BORDER": "#4a2222",
+        "BORDER_FOCUS": "#f5b82e",
+        "TEXT": "#faf4e8",
+        "MUTED": "#c9b3a3",
+        "SUBTLE": "#9c7b6c",
+        "ACCENT": "#b91c1c",
+        "ACCENT_HOVER": "#dc2626",
+        "CYAN": "#38e8ff",
+        "GOLD": "#f5b82e",
+        "DANGER": "#ef4444",
+        "DANGER_HOVER": "#f87171",
+        "OK": "#22e58b",
+        "WARN": "#f5b82e",
+        "SAY": "#67e8f9",
+        "BTN_ACTIVE": "#3a1b1f",
+        "BTN_ACTIVE_BORDER": "#f5b82e",
+        "BTN_DISABLED_BG": "#231418",
+        "BANNER_BG": "#261216",
+        "BADGE_BG": "#2d1a0d",
+        "BADGE_FG": "#f5b82e",
+        "BADGE_BORDER": "#7c5210",
+        "BADGE_TEXT": "ANWIN HUD",
+        "SUBTITLE_TEXT": "ANWIN INDUSTRIES  •  Voice & Screen Interface",
+        "OVERLAY_TITLE": "ANWIN FALL // ANWIN INDUSTRIES",
+        "HUD_TITLE": "HUD",
+        "SECTION_RAIL": "#f5b82e",
+        "TAB_ACTIVE_FG": "#f5b82e",
+        "CARD_MICRO_FG": "#f5b82e",
+        "MIC_ON_FG": "#042f2e",
+        "METER_LOW": "#38e8ff",
+        "CAPTION_GEMINI_LABEL": "#f5b82e",
+        "CAPTION_GEMINI_TEXT": "#fef3c7",
+        "CAPTION_GEMINI_LIVE": "#fde68a",
+        "CAPTION_YOU_FINAL": "#ffffff",
+        "CAPTION_YOU_LIVE": "#bae6fd",
+        "TITLEBAR_BG": "#0c0709",
+        "TITLEBAR_BORDER": "#f5b82e",
+        "PRIMARY_BORDER": "#f5b82e",
+    },
+    "studio": {
+        "BG": "#0a0e17",
+        "CARD": "#111827",
+        "SURFACE_ALT": "#0d1320",
+        "CARD_HOVER": "#172033",
+        "BORDER": "#1e293b",
+        "BORDER_FOCUS": "#38bdf8",
+        "TEXT": "#f1f5f9",
+        "MUTED": "#94a3b8",
+        "SUBTLE": "#64748b",
+        "ACCENT": "#2563eb",
+        "ACCENT_HOVER": "#3b82f6",
+        "CYAN": "#38bdf8",
+        "GOLD": "#f59e0b",
+        "DANGER": "#ef4444",
+        "DANGER_HOVER": "#f87171",
+        "OK": "#22c55e",
+        "WARN": "#f59e0b",
+        "SAY": "#7dd3fc",
+        "BTN_ACTIVE": "#23304a",
+        "BTN_ACTIVE_BORDER": "#334155",
+        "BTN_DISABLED_BG": "#1e293b",
+        "BANNER_BG": "#0c2a4a",
+        "BADGE_BG": "#172033",
+        "BADGE_FG": "#38bdf8",
+        "BADGE_BORDER": "#1e293b",
+        "BADGE_TEXT": "STUDIO",
+        "SUBTITLE_TEXT": "Windows 11 Voice & Screen Assistant",
+        "OVERLAY_TITLE": "ANWIN FALL",
+        "HUD_TITLE": "Studio",
+        "SECTION_RAIL": "#38bdf8",
+        "TAB_ACTIVE_FG": "#f1f5f9",
+        "CARD_MICRO_FG": "#64748b",
+        "MIC_ON_FG": "#052e16",
+        "METER_LOW": "#22c55e",
+        "CAPTION_GEMINI_LABEL": "#4ade80",
+        "CAPTION_GEMINI_TEXT": "#bbf7d0",
+        "CAPTION_GEMINI_LIVE": "#dcfce7",
+        "CAPTION_YOU_FINAL": "#ffffff",
+        "CAPTION_YOU_LIVE": "#bae6fd",
+        "TITLEBAR_BG": "#0a0e17",
+        "TITLEBAR_BORDER": "#1e293b",
+        "PRIMARY_BORDER": "#2563eb",
+    },
+}
+
+ACTIVE_THEME = "iron-man"
+
+
+def apply_theme_palette(name: str) -> dict[str, str]:
+    """Update module-level UI color constants for the chosen theme."""
+    global ACTIVE_THEME
+    key = (name or "iron-man").strip().lower()
+    if key not in THEMES:
+        key = "iron-man"
+    ACTIVE_THEME = key
+    palette = THEMES[key]
+    globals().update(palette)
+    return palette
+
+
+apply_theme_palette("iron-man")
+
+
+def _hex_to_colorref(color: str) -> int:
+    """Convert '#rrggbb' to a Win32 COLORREF (0x00BBGGRR)."""
+    h = color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return (b << 16) | (g << 8) | r
+
+
+def _draw_arc_reactor(canvas: tk.Canvas, pulse: float = 0.7) -> None:
+    """Render a crisp vector Arc Reactor emblem on a 40x40 canvas."""
+    import math
+
+    canvas.delete("all")
+    cx, cy = 20, 20
+    # Outer anodized gold armor bezel
+    canvas.create_oval(2, 2, 38, 38, fill="#090507", outline=GOLD, width=2)
+    # Recessed dark ring & outer cyan glow
+    canvas.create_oval(5, 5, 35, 35, fill="#06141b", outline="#155e75", width=2)
+    outer_glow = "#7cf3ff" if pulse >= 0.75 else "#38e8ff"
+    canvas.create_oval(7, 7, 33, 33, fill="#08202c", outline=outer_glow, width=2)
+    # 10 radial palladium/cobalt coil segments
+    for i in range(10):
+        ang = math.radians(i * 36 - 90)
+        x1 = cx + math.cos(ang) * 7
+        y1 = cy + math.sin(ang) * 7
+        x2 = cx + math.cos(ang) * 13
+        y2 = cy + math.sin(ang) * 13
+        canvas.create_line(x1, y1, x2, y2, fill=GOLD if i % 5 == 0 else "#0e7490", width=2)
+    # Inner glowing core ring + hot white center
+    core_fill = "#f0fdff" if pulse >= 0.75 else "#cffafe"
+    canvas.create_oval(13, 13, 27, 27, fill="#0c4a6e", outline=CYAN, width=1.5)
+    canvas.create_oval(15, 15, 25, 25, fill=core_fill, outline="#7cf3ff", width=1)
 
 
 def _make_card(
@@ -248,6 +377,13 @@ def enable_dark_titlebar(window: tk.Tk) -> None:
         value = ctypes.c_int(1)
         # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Windows 11 / 10 20H1+)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
+        # Windows 11 custom titlebar caption & border tinting
+        cap_col = ctypes.c_int(_hex_to_colorref(TITLEBAR_BG))
+        bdr_col = ctypes.c_int(_hex_to_colorref(TITLEBAR_BORDER))
+        txt_col = ctypes.c_int(_hex_to_colorref(TEXT))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(cap_col), ctypes.sizeof(cap_col))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(bdr_col), ctypes.sizeof(bdr_col))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(txt_col), ctypes.sizeof(txt_col))
     except Exception:
         pass
 
@@ -368,12 +504,12 @@ class ScreenOverlay:
             bd=0,
         )
         self.canvas.pack(fill="both", expand=True)
-        self._border_rect = self.canvas.create_rectangle(2, 2, sw - 2, sh - 2, outline=ACCENT, width=4)
+        self._border_rect = self.canvas.create_rectangle(2, 2, sw - 2, sh - 2, outline=CYAN, width=4)
         self._pill_bg = self.canvas.create_rectangle(
-            sw // 2 - 110, 6, sw // 2 + 110, 30, fill=CARD, outline=ACCENT, width=1
+            sw // 2 - 145, 6, sw // 2 + 145, 30, fill=CARD, outline=GOLD, width=1
         )
         self._pill_text = self.canvas.create_text(
-            sw // 2, 18, text="ANWIN FALL", fill=TEXT, font=("Segoe UI", 9, "bold")
+            sw // 2, 18, text=OVERLAY_TITLE, fill=TEXT, font=("Segoe UI", 9, "bold")
         )
 
         if sys.platform == "win32":
@@ -684,7 +820,7 @@ class FloatingHUD:
         inner.pack(padx=1, pady=1)
 
         # Tiny brand accent bar + status dot + label (draggable handle)
-        tk.Frame(inner, bg=CYAN, width=2, height=18).pack(side="left", padx=(0, 8))
+        tk.Frame(inner, bg=SECTION_RAIL, width=2, height=18).pack(side="left", padx=(0, 8))
         self.dot = tk.Canvas(inner, width=10, height=10, bg=CARD, highlightthickness=0)
         self.dot.pack(side="left", padx=(0, 6))
         self.dot_id = self.dot.create_oval(1, 1, 9, 9, fill=MUTED, outline="")
@@ -715,7 +851,7 @@ class FloatingHUD:
             text="Muted",
             bg=CARD_HOVER,
             fg=TEXT,
-            activebackground="#23304a",
+            activebackground=BTN_ACTIVE,
             activeforeground=TEXT,
             command=app._toggle_listen,
             **btn_style,
@@ -736,10 +872,10 @@ class FloatingHUD:
 
         self.gui_btn = tk.Button(
             inner,
-            text="Studio",
+            text=HUD_TITLE,
             bg=CARD_HOVER,
             fg=MUTED,
-            activebackground="#23304a",
+            activebackground=BTN_ACTIVE,
             activeforeground=TEXT,
             command=app._show_main_window,
             **btn_style,
@@ -751,12 +887,30 @@ class FloatingHUD:
             text="Text",
             bg=CARD_HOVER,
             fg=TEXT,
-            activebackground="#23304a",
+            activebackground=BTN_ACTIVE,
             activeforeground=TEXT,
             command=app._toggle_captions,
             **btn_style,
         )
-        self.cap_btn.pack(side="left")
+        self.cap_btn.pack(side="left", padx=(0, 5))
+
+        self.close_btn = tk.Button(
+            inner,
+            text="✕",
+            bg=CARD_HOVER,
+            fg=MUTED,
+            activebackground=DANGER,
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            font=("Segoe UI", 8, "bold"),
+            cursor="hand2",
+            padx=6,
+            pady=4,
+            takefocus=0,
+            command=app._hide_hud,
+        )
+        self.close_btn.pack(side="left")
 
         for widget in (inner, self.dot, self.state_label):
             widget.bind("<ButtonPress-1>", self._start_drag)
@@ -795,7 +949,7 @@ class FloatingHUD:
         self.dot.itemconfig(self.dot_id, fill=color)
         self.win.configure(bg=color if color != MUTED else BORDER)
         if listening:
-            self.mic_btn.configure(text="Mic ON", bg=OK, fg="#052e16")
+            self.mic_btn.configure(text="Mic ON", bg=OK, fg=MIC_ON_FG)
         else:
             self.mic_btn.configure(text="Muted", bg=CARD_HOVER, fg=TEXT)
         if task_running:
@@ -858,7 +1012,7 @@ class CaptionBar:
         self._you_text = "Waiting for speech..."
         self._gem_text = ""
         self._you_color = SAY
-        self._gem_color = "#86efac"
+        self._gem_color = CAPTION_GEMINI_TEXT
         self._redraw()
 
         # Tiny floating close button (✕) in top-right corner.
@@ -922,7 +1076,7 @@ class CaptionBar:
             self._draw_outlined(6, 10, "You:", CYAN, ("Segoe UI", 11, "bold"), 60)
             self._draw_outlined(72, 10, self._you_text, self._you_color, ("Segoe UI", 11, "bold"), max_w)
         if self._gem_text:
-            self._draw_outlined(6, 48, "Gemini:", "#4ade80", ("Segoe UI", 11, "bold"), 68)
+            self._draw_outlined(6, 48, "Gemini:", CAPTION_GEMINI_LABEL, ("Segoe UI", 11, "bold"), 68)
             self._draw_outlined(72, 48, self._gem_text, self._gem_color, ("Segoe UI", 11, "bold"), max_w)
 
     def _start_drag(self, event: tk.Event) -> None:
@@ -942,10 +1096,10 @@ class CaptionBar:
             clean = "…" + clean[-189:]
         if role == "user":
             self._you_text = clean if final else (clean + " ▌")
-            self._you_color = "#ffffff" if final else "#bae6fd"
+            self._you_color = CAPTION_YOU_FINAL if final else CAPTION_YOU_LIVE
         else:
             self._gem_text = clean if final else (clean + " ▌")
-            self._gem_color = "#bbf7d0" if final else "#dcfce7"
+            self._gem_color = CAPTION_GEMINI_TEXT if final else CAPTION_GEMINI_LIVE
         self._redraw()
 
     def show(self) -> None:
@@ -966,6 +1120,14 @@ class CaptionBar:
 class FreefallWindowsGUI:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        self.settings_store = GuiSettingsStore()
+        saved = self.settings_store.load_settings()
+        apply_theme_palette(str(saved.get("theme", "iron-man")))
+        self.theme_var = tk.StringVar(value=THEME_LABELS.get(ACTIVE_THEME, THEME_LABELS["iron-man"]))
+        self._pulse_timer_id: str | None = None
+        self._pulse_step = 0
+        self._reactor_canvas: tk.Canvas | None = None
+
         self.is_admin = is_windows_admin()
         self.root.title("Anwin Fall [ADMIN]" if self.is_admin else "Anwin Fall")
         self.root.geometry("960x720")
@@ -986,8 +1148,6 @@ class FreefallWindowsGUI:
                     self.root.iconbitmap(default=str(icon_path))
                 except Exception:
                     pass  # Window icon is cosmetic; keep default Tk icon if loading fails.
-        self.settings_store = GuiSettingsStore()
-        saved = self.settings_store.load_settings()
 
         self.brain_proc: subprocess.Popen[str] | None = None
         self.client_proc: subprocess.Popen[str] | None = None
@@ -1134,15 +1294,15 @@ class FreefallWindowsGUI:
         style.map(
             "TRadiobutton",
             background=[("active", CARD)],
-            foreground=[("active", CYAN), ("selected", TEXT)],
+            foreground=[("active", SECTION_RAIL), ("selected", TEXT)],
             indicatorcolor=[("selected", CYAN), ("!selected", SURFACE_ALT)],
         )
         style.configure("TCheckbutton", background=CARD, foreground=TEXT, font=("Segoe UI", 9), indicatorsize=13)
         style.map(
             "TCheckbutton",
             background=[("active", CARD)],
-            foreground=[("active", CYAN)],
-            indicatorcolor=[("selected", ACCENT), ("!selected", SURFACE_ALT)],
+            foreground=[("active", SECTION_RAIL)],
+            indicatorcolor=[("selected", CYAN if ACTIVE_THEME == "iron-man" else ACCENT), ("!selected", SURFACE_ALT)],
         )
 
         style.configure(
@@ -1173,7 +1333,7 @@ class FreefallWindowsGUI:
             fieldbackground=[("readonly", SURFACE_ALT), ("active", SURFACE_ALT)],
             foreground=[("readonly", TEXT)],
             bordercolor=[("focus", BORDER_FOCUS)],
-            arrowcolor=[("active", "#7dd3fc")],
+            arrowcolor=[("active", SAY)],
         )
 
         style.configure(
@@ -1182,12 +1342,14 @@ class FreefallWindowsGUI:
             foreground="#ffffff",
             font=("Segoe UI", 9, "bold"),
             padding=(16, 7),
-            borderwidth=0,
+            borderwidth=1 if ACTIVE_THEME == "iron-man" else 0,
+            bordercolor=PRIMARY_BORDER,
             focusthickness=0,
         )
         style.map(
             "Primary.TButton",
-            background=[("active", ACCENT_HOVER), ("disabled", "#1e293b")],
+            background=[("active", ACCENT_HOVER), ("disabled", BTN_DISABLED_BG)],
+            bordercolor=[("active", GOLD if ACTIVE_THEME == "iron-man" else ACCENT_HOVER), ("disabled", BORDER)],
             foreground=[("disabled", SUBTLE)],
         )
 
@@ -1218,15 +1380,15 @@ class FreefallWindowsGUI:
         )
         style.map(
             "Ghost.TButton",
-            background=[("active", "#23304a")],
-            bordercolor=[("active", "#334155")],
+            background=[("active", BTN_ACTIVE)],
+            bordercolor=[("active", BTN_ACTIVE_BORDER)],
         )
 
         style.configure(
             "Studio.Horizontal.TProgressbar",
             troughcolor=SURFACE_ALT,
             background=CYAN,
-            bordercolor=BORDER,
+            bordercolor=GOLD if ACTIVE_THEME == "iron-man" else BORDER,
             lightcolor=CYAN,
             darkcolor=ACCENT,
             thickness=8,
@@ -1235,7 +1397,7 @@ class FreefallWindowsGUI:
     def _section_title(self, parent: tk.Widget, title: str, subtitle: str | None = None) -> tk.Frame:
         bar = tk.Frame(parent, bg=CARD)
         bar.pack(fill="x", pady=(0, 10))
-        tk.Frame(bar, bg=CYAN, width=3, height=18 if not subtitle else 30).pack(side="left", padx=(0, 8))
+        tk.Frame(bar, bg=SECTION_RAIL, width=3, height=18 if not subtitle else 30).pack(side="left", padx=(0, 8))
         txt = tk.Frame(bar, bg=CARD)
         txt.pack(side="left", fill="x", expand=True)
         tk.Label(txt, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
@@ -1250,7 +1412,7 @@ class FreefallWindowsGUI:
         for key, frame in self._tab_frames.items():
             if key == name:
                 frame.pack(fill="both", expand=True)
-                self._tab_buttons[key].configure(fg=TEXT, font=("Segoe UI", 9, "bold"))
+                self._tab_buttons[key].configure(fg=TAB_ACTIVE_FG, font=("Segoe UI", 9, "bold"))
                 self._tab_indicators[key].configure(bg=CYAN)
             else:
                 frame.pack_forget()
@@ -1269,7 +1431,13 @@ class FreefallWindowsGUI:
 
         brand = tk.Frame(header, bg=BG)
         brand.pack(side="left")
-        if self._logo_img is not None:
+        if ACTIVE_THEME == "iron-man":
+            reactor = tk.Canvas(brand, width=40, height=40, bg=BG, highlightthickness=0, bd=0)
+            reactor.pack(side="left", padx=(0, 10))
+            _draw_arc_reactor(reactor, pulse=0.85)
+            self._reactor_canvas = reactor
+            self._start_reactor_pulse()
+        elif self._logo_img is not None:
             tk.Label(brand, image=self._logo_img, bg=BG, bd=0).pack(side="left", padx=(0, 10))
         else:
             emblem = tk.Canvas(brand, width=32, height=32, bg=BG, highlightthickness=0)
@@ -1293,18 +1461,20 @@ class FreefallWindowsGUI:
                 pady=2,
             ).pack(side="left", padx=(8, 0))
         else:
+            badge_outer = tk.Frame(title_line, bg=BADGE_BORDER, bd=0)
+            badge_outer.pack(side="left", padx=(8, 0))
             tk.Label(
-                title_line,
-                text="STUDIO",
-                bg=CARD_HOVER,
-                fg=CYAN,
+                badge_outer,
+                text=BADGE_TEXT,
+                bg=BADGE_BG,
+                fg=BADGE_FG,
                 font=("Segoe UI", 7, "bold"),
                 padx=6,
-                pady=2,
-            ).pack(side="left", padx=(8, 0))
+                pady=1,
+            ).pack(padx=1, pady=1)
         tk.Label(
             title_stack,
-            text="Windows 11 Voice & Screen Assistant",
+            text=SUBTITLE_TEXT,
             bg=BG,
             fg=MUTED,
             font=("Segoe UI", 8),
@@ -1355,10 +1525,15 @@ class FreefallWindowsGUI:
         self.status_label = tk.Label(pill, text="Brain stopped", bg=CARD, fg=MUTED, font=("Segoe UI", 8, "bold"))
         self.status_label.pack(side="left")
 
-        # Signature cyan/blue brand hairline
-        accent_bar = tk.Frame(self.root, bg=BORDER, height=1)
+        # Signature brand hairline (Gold / Arc Reactor Cyan / Crimson for Iron Man)
+        accent_bar = tk.Frame(self.root, bg=BORDER, height=2 if ACTIVE_THEME == "iron-man" else 1)
         accent_bar.pack(fill="x")
-        tk.Frame(accent_bar, bg=CYAN, width=180, height=1).pack(side="left")
+        if ACTIVE_THEME == "iron-man":
+            tk.Frame(accent_bar, bg=GOLD, width=120, height=2).pack(side="left")
+            tk.Frame(accent_bar, bg=CYAN, width=160, height=2).pack(side="left")
+            tk.Frame(accent_bar, bg=ACCENT, width=60, height=2).pack(side="left")
+        else:
+            tk.Frame(accent_bar, bg=CYAN, width=180, height=1).pack(side="left")
 
         # ── Segmented Tab Navigation Bar ────────────────────────────────────
         nav = tk.Frame(self.root, bg=BG, padx=20)
@@ -1396,12 +1571,14 @@ class FreefallWindowsGUI:
         tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
         # ── Auto-Update Ready Banner (hidden until an update is staged) ─────
-        self.update_banner = tk.Frame(self.root, bg="#0c2a4a", padx=20, pady=8)
-        tk.Frame(self.update_banner, bg=CYAN, width=3, height=22).pack(side="left", padx=(0, 10))
+        self.update_banner = tk.Frame(self.root, bg=BANNER_BG, padx=20, pady=8)
+        tk.Frame(self.update_banner, bg=GOLD if ACTIVE_THEME == "iron-man" else CYAN, width=3, height=22).pack(
+            side="left", padx=(0, 10)
+        )
         self.update_banner_label = tk.Label(
             self.update_banner,
             text="Update ready",
-            bg="#0c2a4a",
+            bg=BANNER_BG,
             fg=TEXT,
             font=("Segoe UI", 9, "bold"),
             anchor="w",
@@ -1448,7 +1625,7 @@ class FreefallWindowsGUI:
 
         comp_hdr = tk.Frame(comp, bg=CARD)
         comp_hdr.pack(fill="x", pady=(0, 8))
-        tk.Frame(comp_hdr, bg=CYAN, width=3, height=16).pack(side="left", padx=(0, 8))
+        tk.Frame(comp_hdr, bg=SECTION_RAIL, width=3, height=16).pack(side="left", padx=(0, 8))
         tk.Label(comp_hdr, text="Task Command", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(side="left")
         tk.Label(
             comp_hdr,
@@ -1512,7 +1689,7 @@ class FreefallWindowsGUI:
         m_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         m_top = tk.Frame(m_card, bg=CARD)
         m_top.pack(fill="x")
-        tk.Label(m_top, text="ACTIVE MODEL", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(side="left")
+        tk.Label(m_top, text="ACTIVE MODEL", bg=CARD, fg=CARD_MICRO_FG, font=("Segoe UI", 7, "bold")).pack(side="left")
         self.dash_key_badge = tk.Label(m_top, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 7, "bold"))
         self.dash_key_badge.pack(side="right")
         self.dash_model_label = tk.Label(m_card, text="—", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w")
@@ -1538,7 +1715,7 @@ class FreefallWindowsGUI:
         # Card B: Microphone & Voice Mode
         v_outer, v_card = _make_card(strip, padx=14, pady=10)
         v_outer.grid(row=0, column=1, sticky="nsew", padx=3)
-        tk.Label(v_card, text="VOICE & MICROPHONE", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(anchor="w")
+        tk.Label(v_card, text="VOICE & MICROPHONE", bg=CARD, fg=CARD_MICRO_FG, font=("Segoe UI", 7, "bold")).pack(anchor="w")
         self.dash_voice_label = tk.Label(v_card, text="—", bg=CARD, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w")
         self.dash_voice_label.pack(fill="x", pady=(4, 5))
         self.dash_mic_meter = tk.Canvas(
@@ -1552,7 +1729,7 @@ class FreefallWindowsGUI:
         c_outer.grid(row=0, column=2, sticky="nsew", padx=(6, 0))
         c_top = tk.Frame(c_card, bg=CARD)
         c_top.pack(fill="x")
-        tk.Label(c_top, text="MEMORY & CLIENT", bg=CARD, fg=SUBTLE, font=("Segoe UI", 7, "bold")).pack(side="left")
+        tk.Label(c_top, text="MEMORY & CLIENT", bg=CARD, fg=CARD_MICRO_FG, font=("Segoe UI", 7, "bold")).pack(side="left")
         tk.Button(
             c_top,
             text="View / Add",
@@ -1751,6 +1928,32 @@ class FreefallWindowsGUI:
         self._mic_meter_bar = self.mic_meter.create_rectangle(0, 0, 0, 12, fill=OK, outline="")
 
     def _build_safety_tab(self, parent: tk.Frame) -> None:
+        # Card 0: Appearance & Theme
+        thm_outer, thm = _make_card(parent, padx=16, pady=12)
+        thm_outer.pack(fill="x", pady=(0, 12))
+        self._section_title(
+            thm,
+            "Appearance & Theme",
+            "Switch between the Iron Man (Anwin Industries) and Studio Dark themes.",
+        )
+        thm_row = tk.Frame(thm, bg=CARD)
+        thm_row.pack(fill="x")
+        ttk.Label(thm_row, text="Theme:", style="Muted.TLabel", width=8).pack(side="left")
+        self.theme_combo = ttk.Combobox(
+            thm_row,
+            textvariable=self.theme_var,
+            values=list(THEME_LABELS.values()),
+            state="readonly",
+            width=26,
+        )
+        self.theme_combo.pack(side="left", padx=(0, 10))
+        ttk.Button(
+            thm_row,
+            text="Apply & Restart",
+            style="Primary.TButton",
+            command=self._apply_theme_restart,
+        ).pack(side="left")
+
         # Card 1: Privacy & Execution Controls
         priv_outer, priv = _make_card(parent, padx=16, pady=14)
         priv_outer.pack(fill="x", pady=(0, 12))
@@ -1978,6 +2181,7 @@ class FreefallWindowsGUI:
         if mic == SYSTEM_DEFAULT_MIC:
             mic = ""
         return {
+            "theme": THEME_KEYS_BY_LABEL.get(self.theme_var.get().strip(), "iron-man"),
             "url": self.url_var.get().strip() or DEFAULT_BRAIN_URL,
             "provider": self.provider_var.get().strip() or PROVIDER_PRESETS[0],
             "thinking": self.thinking_var.get().strip().lower() or "low",
@@ -2040,6 +2244,7 @@ class FreefallWindowsGUI:
 
     def _install_setting_traces(self) -> None:
         vars_to_save = (
+            self.theme_var,
             self.url_var,
             self.provider_var,
             self.thinking_var,
@@ -2122,7 +2327,7 @@ class FreefallWindowsGUI:
 
     def _set_mic_meter(self, db: float) -> None:
         level = dbfs_to_level(db)
-        color = DANGER if db > -6.0 else (WARN if db > -20.0 else OK)
+        color = DANGER if db > -6.0 else (WARN if db > -20.0 else METER_LOW)
         for attr, bar_attr, height in (
             ("mic_meter", "_mic_meter_bar", 12),
             ("dash_mic_meter", "_dash_mic_bar", 8),
@@ -2145,7 +2350,7 @@ class FreefallWindowsGUI:
 
         hdr = tk.Frame(win, bg=BG, padx=18, pady=12)
         hdr.pack(fill="x")
-        tk.Frame(hdr, bg=CYAN, width=3, height=32).pack(side="left", padx=(0, 10))
+        tk.Frame(hdr, bg=SECTION_RAIL, width=3, height=32).pack(side="left", padx=(0, 10))
         hdr_txt = tk.Frame(hdr, bg=BG)
         hdr_txt.pack(side="left", fill="x", expand=True)
         tk.Label(hdr_txt, text="Persistent Memory", bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold"), anchor="w").pack(
@@ -2357,11 +2562,18 @@ class FreefallWindowsGUI:
     def _open_speech_models(self) -> None:
         SpeechModelsDialog(self)
 
+    def _hide_hud(self) -> None:
+        hud = getattr(self, "hud", None)
+        if hud:
+            hud.hide()
+        self.hud_visible = False
+        btn = getattr(self, "hud_btn", None)
+        if btn:
+            btn.configure(text="Show HUD")
+
     def _toggle_hud(self) -> None:
         if self.hud_visible:
-            self.hud.hide()
-            self.hud_visible = False
-            self.hud_btn.configure(text="Show HUD")
+            self._hide_hud()
         else:
             self.hud.show()
             self.hud_visible = True
@@ -3492,7 +3704,43 @@ class FreefallWindowsGUI:
         if should_exit:
             self._on_close()
 
+    def _start_reactor_pulse(self) -> None:
+        if self._reactor_canvas is None or ACTIVE_THEME != "iron-man":
+            return
+
+        def _tick() -> None:
+            if self._reactor_canvas is None:
+                return
+            self._pulse_step = (self._pulse_step + 1) % 2
+            _draw_arc_reactor(self._reactor_canvas, pulse=0.9 if self._pulse_step else 0.55)
+            self._pulse_timer_id = self.root.after(750, _tick)
+
+        self._pulse_timer_id = self.root.after(750, _tick)
+
+    def _apply_theme_restart(self) -> None:
+        self._save_settings(save_key=True)
+        try:
+            env = dict(os.environ)
+            src_dir = str(self.repo_root / "src")
+            if src_dir not in env.get("PYTHONPATH", ""):
+                env["PYTHONPATH"] = src_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            subprocess.Popen(
+                [sys.executable, "-m", "freefall.windows_gui"],
+                cwd=str(self.repo_root),
+                env=env,
+                close_fds=True,
+            )
+            self._on_close()
+        except Exception as exc:
+            self._emit(f"Theme saved — please restart Anwin Fall manually ({exc}).", "warn")
+
     def _on_close(self) -> None:
+        if self._pulse_timer_id is not None:
+            try:
+                self.root.after_cancel(self._pulse_timer_id)
+            except Exception:
+                pass
+            self._pulse_timer_id = None
         self._update_stop.set()
         if self._update_timer_id is not None:
             try:
