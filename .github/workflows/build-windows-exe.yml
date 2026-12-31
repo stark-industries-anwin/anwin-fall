@@ -172,7 +172,7 @@ jobs:
           name: AnwinFall-Setup-x64
           path: dist
 
-      - name: Update windows-latest prerelease assets
+      - name: Update windows-latest release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -188,12 +188,12 @@ jobs:
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
-            gh release edit "$TAG" --title "Anwin Fall Windows 11 (Latest Installer)" --notes "$NOTES" --prerelease
+            gh release edit "$TAG" --title "Anwin Fall Windows 11 (Latest Installer)" --notes "$NOTES" --prerelease=false --latest
           else
             gh release create "$TAG" "${ASSETS[@]}" \
               --title "Anwin Fall Windows 11 (Latest Installer)" \
               --notes "$NOTES" \
-              --prerelease \
+              --latest \
               --target "$COMMIT_SHA"
           fi
 
