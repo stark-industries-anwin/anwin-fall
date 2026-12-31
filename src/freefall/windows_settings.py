@@ -39,6 +39,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "stt": "gemini:gemini-3.5-flash-lite",
     "live_provider": "gemini-live:gemini-live-1",
     "live_speak": True,
+    "live_echo_guard": True,
     "voice_mode": "gemini-live",
     "toggle_hotkey": DEFAULT_TOGGLE_HOTKEY,
     "mode": "dry-run",
@@ -123,6 +124,8 @@ def sanitize_settings(raw: Any) -> dict[str, Any]:
         out["live_provider"] = DEFAULT_SETTINGS["live_provider"]
     if isinstance(raw.get("live_speak"), bool):
         out["live_speak"] = raw["live_speak"]
+    if isinstance(raw.get("live_echo_guard"), bool):
+        out["live_echo_guard"] = raw["live_echo_guard"]
 
     thinking = str(raw.get("thinking", "")).strip().lower()
     if thinking in VALID_THINKING:

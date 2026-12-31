@@ -54,6 +54,7 @@ from .windows_memory import LearnedMemory
 HEADER = struct.Struct(">BdI")
 IN_RATE = 24_000  # Server LiveAgent.feed_audio expects 24 kHz mono PCM16LE
 OUT_RATE = 24_000
+ECHO_TAIL_S = 0.9  # Keep mic muted briefly after speaker drains (covers DAC buffer + room echo)
 MAX_FRAME_WIDTH = 1280
 JPEG_QUALITY = 82
 MIN_FRAME_INTERVAL_S = 1.0  # Gemini Live <= 1 fps cap
@@ -353,6 +354,8 @@ class LiveClientConfig:
     live_provider: str = "gemini-live:gemini-live-1"
     mode: str = "dry-run"
     speak: bool = True
+    echo_guard: bool = True
+    echo_tail_s: float = ECHO_TAIL_S
     auto_approve: bool = False
     mic_device: int | None = None
     send_audio: bool = True
@@ -389,6 +392,10 @@ class WindowsLiveClient:
         self._clock = SessionClock()
         self._out_audio_q: queue.Queue[bytes] = queue.Queue(maxsize=1000)  # up to 40 s of reply audio
         self._out_stream = None
+        self._playback_until = 0.0
+        self._last_speaker_audio_t = 0.0
+        self._playback_gen = 0
+        self._speaking_state_shown = False
         self._last_meter_t = 0.0
         self._executor: Executor | None = None
         self._live_active = False
@@ -417,12 +424,32 @@ class WindowsLiveClient:
             loop.call_soon_threadsafe(lambda: None)
         self._clear_playback()
 
+    def _is_echo_guarded(self, now: float | None = None) -> bool:
+        """True while agent TTS is playing out loudspeakers (plus room/buffer tail)."""
+        if not self.cfg.echo_guard or not self.cfg.speak:
+            return False
+        t = time.monotonic() if now is None else now
+        if not self._out_audio_q.empty():
+            return True
+        tail = max(0.0, float(self.cfg.echo_tail_s))
+        if self._playback_until > 0.0 and t < self._playback_until + tail:
+            return True
+        if self._last_speaker_audio_t > 0.0 and (t - self._last_speaker_audio_t) < tail:
+            return True
+        return False
+
     def _clear_playback(self) -> None:
+        self._playback_gen += 1
+        self._playback_until = 0.0
+        self._last_speaker_audio_t = 0.0
         while True:
             try:
                 self._out_audio_q.get_nowait()
             except queue.Empty:
                 break
+        if self._speaking_state_shown and self._live_active:
+            self._speaking_state_shown = False
+            self.on_state("Live: Listening", "#3fb950")
 
     def _now(self) -> float:
         return max(0.0, time.monotonic() - self._t0)
@@ -657,14 +684,19 @@ class WindowsLiveClient:
             now = time.monotonic()
             if self.on_meter and (now - self._last_meter_t) >= 0.08:
                 self._last_meter_t = now
-                self.on_meter(rms_dbfs(raw))
+                self.on_meter(-90.0 if self._is_echo_guarded(now) else rms_dbfs(raw))
             try:
                 loop.call_soon_threadsafe(q.put_nowait, raw)
             except Exception:
                 pass  # Event loop may be shutting down while mic callback drains.
 
+        guard_note = (
+            f"echo guard ON ({self.cfg.echo_tail_s:.1f}s tail)"
+            if self.cfg.echo_guard
+            else "echo guard OFF (headphones)"
+        )
         self.on_log(
-            f"Live mic streaming started ({capture_rate} Hz -> {IN_RATE} Hz mono, server-side Gemini VAD).",
+            f"Live mic streaming started ({capture_rate} Hz -> {IN_RATE} Hz mono, server-side Gemini VAD, {guard_note}).",
             "ok",
         )
         with sd.RawInputStream(
@@ -680,28 +712,57 @@ class WindowsLiveClient:
                     async with asyncio.timeout(0.2):
                         pcm = await q.get()
                 except TimeoutError:
+                    if self._speaking_state_shown and not self._is_echo_guarded() and self._live_active:
+                        self._speaking_state_shown = False
+                        self.on_state("Live: Listening", "#3fb950")
                     continue
                 if capture_rate != IN_RATE:
                     pcm = resample_pcm16(pcm, capture_rate, IN_RATE)
+                if self._is_echo_guarded():
+                    if not self._speaking_state_shown:
+                        self._speaking_state_shown = True
+                        self.on_state("Live: Speaking...", "#a371f7")
+                    # Send silence while loudspeakers play so Gemini never hears its own voice
+                    # and its server-side VAD closes any active speech cleanly.
+                    pcm = bytes(len(pcm))
+                elif self._speaking_state_shown:
+                    self._speaking_state_shown = False
+                    if self._live_active:
+                        self.on_state("Live: Listening", "#3fb950")
                 await ws.send(HEADER.pack(2, self._now(), self._next_seq()) + pcm)
 
     async def _speaker_loop(self) -> None:
         import sounddevice as sd
 
+        leftover = bytearray()
+        seen_gen = self._playback_gen
+
         def cb(outdata, frames, _time_info, _status):
+            nonlocal seen_gen
+            gen = self._playback_gen
+            if gen != seen_gen:
+                leftover.clear()
+                seen_gen = gen
             need = frames * 2  # mono int16
             buf = bytearray()
+            if leftover:
+                take = min(need, len(leftover))
+                buf.extend(leftover[:take])
+                del leftover[:take]
             while len(buf) < need:
                 try:
                     chunk = self._out_audio_q.get_nowait()
                     buf.extend(chunk)
                 except queue.Empty:
                     break
-            if len(buf) < need:
+            has_audio = bool(buf)
+            if len(buf) > need:
+                leftover.extend(buf[need:])
+                del buf[need:]
+            elif len(buf) < need:
                 buf.extend(b"\x00" * (need - len(buf)))
-            elif len(buf) > need:
-                # Never drop remainder; push back isn't supported cleanly, keep exact frame slice
-                buf = buf[:need]
+            if has_audio:
+                self._last_speaker_audio_t = time.monotonic()
             outdata[:] = buf
 
         with sd.RawOutputStream(
@@ -725,11 +786,19 @@ class WindowsLiveClient:
                         if payload:
                             # Slice into uniform 40 ms chunks so speaker callback never drops tails
                             step = OUT_RATE * 2 * 40 // 1000
+                            now = time.monotonic()
                             for i in range(0, len(payload), step):
+                                chunk = payload[i : i + step]
+                                prev_until = self._playback_until
+                                self._playback_until = max(now, prev_until) + len(chunk) / (OUT_RATE * 2)
                                 try:
-                                    self._out_audio_q.put_nowait(payload[i : i + step])
+                                    self._out_audio_q.put_nowait(chunk)
                                 except queue.Full:
+                                    self._playback_until = prev_until
                                     break
+                            if self.cfg.echo_guard and not self._speaking_state_shown and not self._out_audio_q.empty():
+                                self._speaking_state_shown = True
+                                self.on_state("Live: Speaking...", "#a371f7")
                 continue
             evt = json.loads(msg)
             etype = evt.get("type", "")
@@ -769,6 +838,8 @@ class WindowsLiveClient:
                 if d.get("interrupted"):
                     # Only cut off Gemini's voice on a real barge-in interrupt, never on background mic noise blips.
                     self._clear_playback()
+                if self._is_echo_guarded():
+                    continue
                 if d.get("active"):
                     self.on_state("Live: Hearing you", "#4f8cff")
                 elif self._live_active:

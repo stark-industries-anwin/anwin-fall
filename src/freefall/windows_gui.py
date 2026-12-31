@@ -1027,6 +1027,7 @@ class FreefallWindowsGUI:
         self.stt_var = tk.StringVar(value=saved["stt"])
         self.live_provider_var = tk.StringVar(value=saved.get("live_provider") or LIVE_PROVIDER_PRESETS[0])
         self.live_speak_var = tk.BooleanVar(value=bool(saved.get("live_speak", True)))
+        self.live_echo_guard_var = tk.BooleanVar(value=bool(saved.get("live_echo_guard", True)))
         self.voice_mode_var = tk.StringVar(value=saved["voice_mode"])
         self.live_client = None
         from .windows_memory import LearnedMemory
@@ -1734,6 +1735,12 @@ class FreefallWindowsGUI:
             variable=self.live_speak_var,
         ).grid(row=2, column=3, sticky="w", pady=6)
 
+        ttk.Checkbutton(
+            grid2,
+            text="Mute mic while speaking (loudspeaker echo guard — uncheck for headphones)",
+            variable=self.live_echo_guard_var,
+        ).grid(row=3, column=1, columnspan=3, sticky="w", pady=(0, 4))
+
         meter_row = tk.Frame(voice, bg=CARD)
         meter_row.pack(fill="x", pady=(10, 0))
         tk.Label(meter_row, text="Mic Level", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(0, 10))
@@ -1977,6 +1984,7 @@ class FreefallWindowsGUI:
             "stt": self.stt_var.get().strip() or STT_PRESETS[0],
             "live_provider": self.live_provider_var.get().strip() or LIVE_PROVIDER_PRESETS[0],
             "live_speak": bool(self.live_speak_var.get()),
+            "live_echo_guard": bool(self.live_echo_guard_var.get()),
             "voice_mode": self.voice_mode_var.get().strip() or "gemini-live",
             "toggle_hotkey": self.toggle_hotkey_var.get().strip() or DEFAULT_TOGGLE_HOTKEY,
             "mic_device": mic,
@@ -2039,6 +2047,7 @@ class FreefallWindowsGUI:
             self.stt_var,
             self.live_provider_var,
             self.live_speak_var,
+            self.live_echo_guard_var,
             self.voice_mode_var,
             self.toggle_hotkey_var,
             self.mic_device_var,
@@ -3007,14 +3016,16 @@ class FreefallWindowsGUI:
         mic_idx = resolve_input_device(selected_mic, list_input_devices())
         brain_url = self.url_var.get().strip() or DEFAULT_BRAIN_URL
         speak = bool(self.live_speak_var.get())
+        echo_guard = bool(self.live_echo_guard_var.get())
         auto_approve = bool(self.auto_approve_var.get())
 
         self._play_chime(wake=True)
         self.listen_btn.configure(text=f"Live ON ({hotkey})")
         self._set_status("Connecting Live...", WARN)
+        guard_txt = "speaker echo guard ON" if echo_guard else "barge-in ON (headphones)"
         self._emit(
             f"Starting Gemini Live ({live_spec}, mode={mode}, speak={'ON' if speak else 'OFF'}) — "
-            f"server-side VAD + barge-in. Press {hotkey} or Esc twice to stop.",
+            f"server-side VAD, {guard_txt}. Press {hotkey} or Esc twice to stop.",
             "ok",
         )
 
@@ -3035,6 +3046,7 @@ class FreefallWindowsGUI:
                 live_provider=live_spec,
                 mode=mode,
                 speak=speak,
+                echo_guard=echo_guard,
                 auto_approve=auto_approve,
                 mic_device=mic_idx,
                 send_audio=True,
